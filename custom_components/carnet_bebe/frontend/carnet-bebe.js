@@ -904,7 +904,7 @@ function growthChart(curves, points, measure, ageMonths) {
     out += `<text x="${L - 4}" y="${Y(v) + 3}" text-anchor="end" style="${CHART_TEXT}">${fmt.num(v, 1)}</text>`;
   }
   const xstep = xmax > 12 ? 3 : xmax > 8 ? 2 : 1;
-  for (let m = 0; m <= xmax; m += xstep) {
+  for (let m = 0; m < xmax - xstep / 2; m += xstep) {
     out += `<text x="${X(m)}" y="${H - 8}" text-anchor="middle" style="${CHART_TEXT}">${m}</text>`;
   }
   out += `<text x="${W - R}" y="${H - 8}" text-anchor="end" style="${CHART_TEXT}">mois</text>`;
