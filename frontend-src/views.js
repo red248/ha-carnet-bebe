@@ -12,6 +12,8 @@ const PANEL_CSS = `
   .top .title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; font-size: 20px; font-weight: 700; }
   .top .age { font-size: 14px; font-weight: 500; opacity: .7; }
   .icon-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; color: inherit; }
+  .icon-btn.back { font-size: 34px; line-height: 1; padding-bottom: 4px; width: 36px; }
+  .icon-btn[hidden] { display: none; }
   main { padding: 14px 14px calc(96px + env(safe-area-inset-bottom)); max-width: 1180px; margin: 0 auto; }
   .grid { display: grid; gap: 14px; }
   .grid > * { min-width: 0; }

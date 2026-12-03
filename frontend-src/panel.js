@@ -171,13 +171,15 @@ class CarnetBebePanel extends HTMLElement {
     const params = new URLSearchParams(location.search);
     if (params.get("tab") && TABS.some(([k]) => k === params.get("tab"))) this.st.tab = params.get("tab");
     this.shadowRoot.innerHTML = `<style>${PANEL_CSS}</style>
-      <div class="top"><span class="menu"></span><span class="title"></span>
+      <div class="top"><span class="menu"></span><button class="icon-btn back" data-act="back" aria-label="Retour" hidden>‹</button><span class="title"></span>
         <button class="icon-btn" data-act="settings" aria-label="Réglages">⚙️</button></div>
       <main></main>
       <nav class="tabs"><div class="in">${TABS.map(
         ([k, e, label]) => `<button data-act="tab" data-v="${k}"><span class="e">${e}</span>${label}</button>`,
       ).join("")}</div></nav>`;
     this.$main = this.shadowRoot.querySelector("main");
+    // Retour à la page d'avant (ex. mobile-glass en mode kiosque, où la barre latérale est masquée)
+    if (history.length > 1) this.shadowRoot.querySelector(".back").hidden = false;
     this.$title = this.shadowRoot.querySelector(".title");
     if (customElements.get("ha-menu-button")) {
       this._menu = document.createElement("ha-menu-button");
@@ -325,6 +327,9 @@ class CarnetBebePanel extends HTMLElement {
     const ctx = this.ctx;
     try {
       switch (act) {
+        case "back":
+          history.back();
+          break;
         case "tab":
           this.st.tab = v;
           store("tab", v);
