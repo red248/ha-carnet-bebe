@@ -44,7 +44,7 @@ async def test_machine_detection(
     found = bottles(setup_entry)
     assert len(found) == 1
     assert found[0]["auto"] is True
-    assert found[0]["prepared"] == 210
+    assert found[0]["prepared"] == 180  # quantité habituelle (aucun biberon avant)
     assert found[0]["consumed"] is None
     freezer.tick(timedelta(minutes=10))
     hass.states.async_set(SENSOR, "100")
@@ -191,3 +191,20 @@ async def test_default_delay_and_manual_completion(
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert len(papa) == 1
+
+
+@pytest.mark.parametrize("entry_options", [{CONF_MACHINE_SENSOR: SENSOR}])
+async def test_detected_bottle_follows_last_amount(
+    hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Bébé malade : le biberon détecté reprend la quantité du dernier biberon noté."""
+    await hass.services.async_call(
+        DOMAIN, "ajouter_biberon", {"prepare": 90, "bu": 80}, blocking=True
+    )
+    freezer.tick(timedelta(hours=2))
+    hass.states.async_set(SENSOR, "100")
+    hass.states.async_set(SENSOR, "250")
+    await hass.async_block_till_done()
+    assert [b["prepared"] for b in bottles(setup_entry)] == [90, 90]
+    setup_entry.runtime_data.store.save_settings({"bottle_follow_last": False})
+    assert setup_entry.runtime_data.store.default_bottle_ml() == 180

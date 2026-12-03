@@ -92,7 +92,7 @@ class MachineWatcher:
             T_BOTTLE,
             {
                 "ts": now,
-                "prepared": settings.get("bottle_ml"),
+                "prepared": self.store.default_bottle_ml(),
                 "consumed": None,
                 "milk": milks[0],
                 "place": places[0],

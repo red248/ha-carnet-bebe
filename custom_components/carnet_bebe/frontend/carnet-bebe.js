@@ -1028,14 +1028,24 @@ class BaseForm {
   }
 }
 
+/* Quantité proposée : celle du dernier biberon des 48 h (réglable) ou la quantité habituelle. */
+function defaultBottle(data) {
+  const st = data.settings;
+  if (st.bottle_follow_last !== false) {
+    const last = data.entries.find((e) => e.type === "biberon" && e.prepared && new Date(e.ts) <= new Date());
+    if (last && Date.now() - new Date(last.ts) <= 48 * HOUR) return last.prepared;
+  }
+  return st.bottle_ml;
+}
+
 /* 🍼 Biberon */
 class BottleForm extends BaseForm {
   type = "biberon";
   constructor(ctx, entry, defaults = {}) {
     const st = ctx.client.data.settings;
     super(ctx, entry, {
-      prepared: st.bottle_ml,
-      consumed: entry ? entry.consumed : st.bottle_ml,
+      prepared: defaultBottle(ctx.client.data),
+      consumed: entry ? entry.consumed : defaultBottle(ctx.client.data),
       milk: (st.milks || [])[0] || null,
       place: (st.places || [])[0] || null,
       ...defaults,
@@ -1823,7 +1833,9 @@ class SettingsForm {
       `<div class="field"><label>${label}</label><div class="stepper"><input type="number" inputmode="numeric" data-f="${key}" value="${s[key]}"><span class="unit">${unit}</span></div>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
     return `
       <div class="label">Biberons</div>
-      ${numf("bottle_ml", "Quantité habituelle", "ml", "Utilisée pour les biberons détectés et le bouton « Biberon ».")}
+      <label class="switch"><input type="checkbox" data-f="bottle_follow_last" ${s.bottle_follow_last !== false ? "checked" : ""}> Proposer la quantité du dernier biberon</label>
+      <div class="hint" style="margin:-4px 0 14px">Utile quand les quantités changent (bébé malade, il grandit…). Vaut aussi pour les biberons détectés.</div>
+      ${numf("bottle_ml", "Quantité habituelle", "ml", "Utilisée quand aucun biberon n'a été noté depuis 48 h (ou si l'option ci-dessus est désactivée).")}
       ${list("bottle_presets", "Quantités proposées", "Séparées par des virgules.")}
       ${list("milks", "Laits", "Le premier est choisi par défaut.")}
       ${list("places", "Lieux", "Ex. Maison, Nounou, Crèche, Mamie.")}
@@ -1863,6 +1875,7 @@ class SettingsForm {
     const s = this.s;
     await this.ctx.client.saveSettings({
       bottle_ml: Number(s.bottle_ml),
+      bottle_follow_last: s.bottle_follow_last !== false,
       bottle_presets: split(s.bottle_presets).map(Number).filter((n) => n > 0),
       milks: split(s.milks),
       places: split(s.places),

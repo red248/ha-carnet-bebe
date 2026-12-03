@@ -95,9 +95,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
     """Enregistre les actions."""
 
     async def ajouter_biberon(call: ServiceCall) -> ServiceResponse:
-        settings = _runtime(hass, call).store.settings
+        store = _runtime(hass, call).store
+        settings = store.settings
         data = {
-            "prepared": call.data.get("prepare", settings.get("bottle_ml")),
+            "prepared": call.data.get("prepare", store.default_bottle_ml()),
             "consumed": call.data.get("bu"),
             "milk": call.data.get("lait") or (settings.get("milks") or [None])[0],
             "place": call.data.get("lieu") or (settings.get("places") or [None])[0],

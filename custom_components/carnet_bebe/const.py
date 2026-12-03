@@ -101,7 +101,8 @@ FS_AVOID: Final = "eviter"
 FOOD_OVERRIDES: Final = (FS_TOLERATED, FS_AVOID)
 
 DEFAULT_SETTINGS: Final = {
-    "bottle_ml": 210,
+    "bottle_ml": 180,
+    "bottle_follow_last": True,
     "bottle_presets": [90, 120, 150, 180, 210, 240],
     "milks": ["Lait infantile", "Eau"],
     "places": ["Maison", "Nounou"],

@@ -143,6 +143,7 @@ FOOD_SCHEMA = vol.Schema(
 SETTINGS_SCHEMA = vol.Schema(
     {
         vol.Optional("bottle_ml"): vol.All(vol.Coerce(int), vol.Range(min=10, max=500)),
+        vol.Optional("bottle_follow_last"): bool,
         vol.Optional("bottle_presets"): vol.All(
             [vol.All(vol.Coerce(int), vol.Range(min=10, max=500))], vol.Length(max=10)
         ),
@@ -435,6 +436,22 @@ class CarnetStore:
                 continue
             out.append(e)
         return out
+
+    @callback
+    def default_bottle_ml(self) -> int | None:
+        """Quantité proposée : celle du dernier biberon (48 h) ou la quantité habituelle."""
+        if self.settings.get("bottle_follow_last", True):
+            now = dt_util.utcnow()
+            for e in self.sorted_entries():
+                if e["type"] != T_BOTTLE or not e.get("prepared"):
+                    continue
+                age = now - datetime.fromisoformat(e["ts"])
+                if age < timedelta(0):
+                    continue
+                if age <= timedelta(hours=48):
+                    return int(e["prepared"])
+                break
+        return self.settings.get("bottle_ml")
 
     @callback
     def last_pending_bottle(self, max_age: timedelta = timedelta(hours=24)) -> dict | None:
