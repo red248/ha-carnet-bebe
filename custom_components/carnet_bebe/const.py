@@ -35,7 +35,7 @@ CONF_MACHINE_THRESHOLD: Final = "machine_threshold"
 CONF_MACHINE_INTERVAL: Final = "machine_interval"
 CONF_VITD_TIME: Final = "vitamin_d_time"
 
-DEFAULT_NOTIFY_DELAY: Final = 20
+DEFAULT_NOTIFY_DELAY: Final = 60
 DEFAULT_MACHINE_THRESHOLD: Final = 180
 DEFAULT_MACHINE_INTERVAL: Final = 45
 

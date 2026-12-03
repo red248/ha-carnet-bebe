@@ -1055,7 +1055,17 @@ class BottleForm extends BaseForm {
     const consumed = num(s.consumed);
     const left = !this.later && consumed !== null ? prepared - consumed : null;
     const opt = (list) => Object.fromEntries((list || []).map((x) => [x, x]));
+    const pending = this.isEdit
+      ? []
+      : this.data.summary.bottles.pending.map((id) => this.data.byId.get(id)).filter(Boolean);
+    const hint = pending
+      .map(
+        (b) => `<div class="alert blue row" style="margin-bottom:14px"><span class="grow">🍼 Le biberon de <b>${fmt.time(b.ts)}</b> (${b.prepared} ml) attend la quantité bue.</span>
+          <button class="btn" style="min-height:38px;padding:6px 12px" data-act="use-pending" data-id="${b.id}">Le compléter</button></div>`,
+      )
+      .join("");
     return `
+      ${hint}
       ${ui.time(s.ts)}
       <div class="field"><label>Préparé</label>
         ${ui.stepper("prepared", s.prepared, "ml", 10)}
@@ -1085,6 +1095,15 @@ class BottleForm extends BaseForm {
   act(act, el) {
     const v = el.dataset.v;
     const prepared = num(this.s.prepared) || 0;
+    if (act === "use-pending") {
+      const entry = this.data.byId.get(el.dataset.id);
+      if (!entry) return false;
+      this.entry = entry;
+      this.isEdit = true;
+      this.s = { ...entry, consumed: entry.prepared, note: entry.note || "" };
+      this.later = false;
+      return true;
+    }
     if (act === "drunk") {
       this.later = v === "later";
       if (v === "all") this.s.consumed = prepared;

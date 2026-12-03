@@ -149,3 +149,45 @@ def test_parse_reply() -> None:
     assert parse_reply("Tout", 210) == 210
     assert parse_reply("bof", 210) is None
     assert parse_reply("", 210) is None
+
+
+@pytest.mark.parametrize(
+    "entry_options",
+    [{CONF_NOTIFY: ["mobile_app_papa"], CONF_MACHINE_SENSOR: SENSOR}],
+)
+async def test_default_delay_and_manual_completion(
+    hass: HomeAssistant, setup_entry, hass_ws_client, freezer: FrozenDateTimeFactory
+) -> None:
+    """Délai par défaut d'1 h ; un parent qui complète avant n'a pas de notification."""
+    papa = async_mock_service(hass, "notify", "mobile_app_papa")
+    client = await hass_ws_client(hass)
+    hass.states.async_set(SENSOR, "100")
+    hass.states.async_set(SENSOR, "250")
+    await hass.async_block_till_done()
+    bottle = bottles(setup_entry)[0]
+    freezer.tick(timedelta(minutes=40))
+    await client.send_json_auto_id(
+        {
+            "type": "carnet_bebe/entry/save",
+            "entry_id": setup_entry.entry_id,
+            "entry": {"id": bottle["id"], "consumed": 180},
+        }
+    )
+    assert (await client.receive_json())["success"]
+    freezer.tick(timedelta(minutes=30))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert papa == []
+    # un biberon non complété, lui, déclenche la question au bout d'1 h (pas avant)
+    freezer.tick(timedelta(minutes=50))
+    hass.states.async_set(SENSOR, "100")
+    hass.states.async_set(SENSOR, "250")
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(minutes=59))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert papa == []
+    freezer.tick(timedelta(minutes=2))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(papa) == 1
