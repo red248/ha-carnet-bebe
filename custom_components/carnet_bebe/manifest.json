@@ -1,0 +1,13 @@
+{
+  "domain": "carnet_bebe",
+  "name": "Carnet de bébé",
+  "codeowners": ["@red248"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/red248/ha-carnet-bebe",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/red248/ha-carnet-bebe/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

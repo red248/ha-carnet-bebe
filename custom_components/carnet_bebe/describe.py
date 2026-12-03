@@ -1,0 +1,81 @@
+"""Textes courts décrivant une entrée (calendrier, journal de bord)."""
+
+from __future__ import annotations
+
+from .const import (
+    CARE_VITAMIN_D,
+    T_BOTTLE,
+    T_CARE,
+    T_DIAPER,
+    T_MEAL,
+    T_MEASURE,
+    T_NOTE,
+    T_REACTION,
+    T_SLEEP,
+    T_TEMP,
+)
+
+
+def _num(value: float | None, unit: str) -> str:
+    if value is None:
+        return ""
+    text = f"{value:g}".replace(".", ",")
+    return f"{text} {unit}"
+
+
+def describe(entry: dict, catalog: dict, first_ids: set[str]) -> tuple[str, str]:
+    """Titre et description d'une entrée (en français)."""
+    kind = entry["type"]
+    note = entry.get("note") or ""
+    names = lambda ids: ", ".join(catalog.get(i, {}).get("name", i) for i in ids)  # noqa: E731
+    if kind == T_BOTTLE:
+        prepared, consumed = entry.get("prepared"), entry.get("consumed")
+        if consumed is None:
+            title = f"🍼 Biberon {prepared or '?'} ml (à compléter)"
+        elif prepared and prepared != consumed:
+            title = f"🍼 Biberon {consumed}/{prepared} ml"
+        else:
+            title = f"🍼 Biberon {consumed} ml"
+        extra = " · ".join(x for x in (entry.get("milk"), entry.get("place")) if x)
+        return title, "\n".join(x for x in (extra, note) if x)
+    if kind == T_MEAL:
+        ids = [i["food"] for i in entry.get("items", [])]
+        new = [i for i in ids if (entry["id"], i) in first_ids]
+        title = f"🥄 {names(ids)}"
+        if new:
+            title += " ★"
+        desc = f"Nouveau : {names(new)}" if new else ""
+        return title, "\n".join(x for x in (desc, note) if x)
+    if kind == T_REACTION:
+        sev = {"legere": "légère", "moderee": "modérée", "severe": "sévère"}.get(
+            entry.get("severity") or "", ""
+        )
+        title = f"⚠️ Réaction {sev}".strip()
+        if entry.get("foods"):
+            title += f" ({names(entry['foods'])})"
+        symptoms = ", ".join(s.replace("_", " ") for s in entry.get("symptoms", []))
+        return title, "\n".join(x for x in (symptoms, entry.get("treatment") or "", note) if x)
+    if kind == T_DIAPER:
+        label = {"pipi": "💧 Pipi", "selles": "💩 Selles", "mixte": "💩 Pipi + selles"}.get(
+            entry.get("kind"), "Couche"
+        )
+        return label, "\n".join(x for x in (entry.get("aspect") or "", note) if x)
+    if kind == T_SLEEP:
+        return "😴 Sommeil", note
+    if kind == T_MEASURE:
+        parts = [
+            _num(entry.get("weight"), "kg"),
+            _num(entry.get("length"), "cm"),
+            ("PC " + _num(entry.get("head"), "cm")) if entry.get("head") else "",
+        ]
+        return "📏 " + " · ".join(p for p in parts if p), note
+    if kind == T_CARE:
+        if entry.get("kind") == CARE_VITAMIN_D:
+            return "💊 Vitamine D", note
+        label = entry.get("name") or {"vaccin": "Vaccin"}.get(entry.get("kind"), "Soin")
+        return f"💊 {label}" + (f" ({entry['dose']})" if entry.get("dose") else ""), note
+    if kind == T_TEMP:
+        return f"🌡️ {_num(entry.get('temp'), '°C')}", note
+    if kind == T_NOTE:
+        return ("⭐ " if entry.get("milestone") else "📝 ") + (note[:60] or "Note"), note
+    return kind, note

@@ -1,0 +1,534 @@
+{
+  "title": "Baby log",
+  "config": {
+    "step": {
+      "user": {
+        "title": "New baby log",
+        "description": "Everything stays in Home Assistant: nothing goes to the cloud.",
+        "data": {
+          "name": "First name",
+          "birth_date": "Date of birth",
+          "sex": "Sex (for the WHO growth charts)",
+          "resume": "Resume existing data"
+        },
+        "data_description": {
+          "resume": "A removed log keeps its data on disk: pick it to get it back."
+        }
+      },
+      "reconfigure": {
+        "title": "Edit baby",
+        "data": {
+          "name": "First name",
+          "birth_date": "Date of birth",
+          "sex": "Sex (for the WHO growth charts)"
+        }
+      }
+    },
+    "error": {
+      "invalid_date": "Invalid date.",
+      "future_date": "The date of birth is in the future."
+    },
+    "abort": {
+      "already_configured": "This log already exists.",
+      "reconfigure_successful": "Updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Notifications and detection",
+        "data": {
+          "notify_services": "Phones to notify",
+          "notify_delay": "Delay before “how much did they drink?”",
+          "vitamin_d_time": "Vitamin D reminder at",
+          "machine_sensor": "Bottle maker power",
+          "machine_threshold": "Preparation threshold",
+          "machine_interval": "Minimum gap between two bottles"
+        },
+        "data_description": {
+          "notify_services": "Mobile app notify services. Both parents get the question; one answer clears it for the other.",
+          "notify_delay": "Time left to drink after preparation (0 = right away).",
+          "vitamin_d_time": "Empty = no reminder. Only sent when vitamin D isn't logged yet.",
+          "machine_sensor": "Optional. A bottle “to complete” is created when power goes above the threshold.",
+          "machine_threshold": "Crossing from ≤ threshold to > threshold, never when coming back from unavailable.",
+          "machine_interval": "Heating less than X min after a logged bottle is ignored."
+        }
+      }
+    }
+  },
+  "selector": {
+    "sex": {
+      "options": {
+        "boy": "Boy",
+        "girl": "Girl"
+      }
+    },
+    "unit": {
+      "options": {
+        "cuilleres": "spoons",
+        "g": "g",
+        "ml": "ml",
+        "pot": "jar"
+      }
+    },
+    "acceptance": {
+      "options": {
+        "aime": "Liked",
+        "neutre": "So-so",
+        "refuse": "Refused"
+      }
+    },
+    "symptom": {
+      "options": {
+        "rougeurs_bouche": "Redness around the mouth",
+        "plaques_urticaire": "Hives",
+        "eczema": "Worsening eczema",
+        "gonflement": "Swelling (lips, eyes, face)",
+        "vomissements": "Vomiting",
+        "diarrhee": "Diarrhoea",
+        "sang_selles": "Blood in stool",
+        "douleurs_pleurs": "Pain, unusual crying",
+        "toux_sifflement": "Cough, wheezing",
+        "difficulte_respirer": "Difficulty breathing",
+        "somnolence_paleur": "Drowsiness, paleness, faint",
+        "autre": "Other"
+      }
+    },
+    "severity": {
+      "options": {
+        "legere": "Mild",
+        "moderee": "Moderate",
+        "severe": "Severe"
+      }
+    },
+    "diaper": {
+      "options": {
+        "pipi": "Wet",
+        "selles": "Dirty",
+        "mixte": "Both"
+      }
+    },
+    "stool": {
+      "options": {
+        "liquide": "Liquid",
+        "mou": "Soft",
+        "normal": "Normal",
+        "dur": "Hard"
+      }
+    },
+    "care": {
+      "options": {
+        "vitamine_d": "Vitamin D",
+        "medicament": "Medicine",
+        "vaccin": "Vaccine",
+        "autre": "Other"
+      }
+    },
+    "sleep_action": {
+      "options": {
+        "basculer": "Toggle",
+        "debut": "Start",
+        "fin": "End"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "dernier_biberon": {
+        "name": "Last bottle"
+      },
+      "lait_aujourd_hui": {
+        "name": "Milk today"
+      },
+      "biberons_aujourd_hui": {
+        "name": "Bottles today"
+      },
+      "lait_24h": {
+        "name": "Milk last 24 h"
+      },
+      "prochain_biberon": {
+        "name": "Next bottle (estimate)"
+      },
+      "dernier_repas": {
+        "name": "Last meal"
+      },
+      "aliments_en_observation": {
+        "name": "Foods under observation"
+      },
+      "aliments_introduits": {
+        "name": "Foods introduced"
+      },
+      "allergenes_a_redonner": {
+        "name": "Allergens to give again"
+      },
+      "derniere_couche": {
+        "name": "Last diaper"
+      },
+      "couches_aujourd_hui": {
+        "name": "Diapers today"
+      },
+      "sommeil_aujourd_hui": {
+        "name": "Sleep today"
+      },
+      "poids": {
+        "name": "Weight"
+      },
+      "age": {
+        "name": "Age"
+      }
+    },
+    "binary_sensor": {
+      "biberon_a_completer": {
+        "name": "Bottle to complete"
+      },
+      "observation_en_cours": {
+        "name": "Observation in progress"
+      },
+      "dort": {
+        "name": "Sleeping"
+      },
+      "vitamine_d_donnee": {
+        "name": "Vitamin D given"
+      }
+    },
+    "calendar": {
+      "journal": {
+        "name": "Log"
+      }
+    }
+  },
+  "services": {
+    "ajouter_biberon": {
+      "name": "Add a bottle",
+      "description": "Logs a bottle. Without “drunk”, it stays to be completed (a notification can ask for it).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "heure": {
+          "name": "Time",
+          "description": "Defaults to now."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "prepare": {
+          "name": "Prepared",
+          "description": "Prepared amount, defaults to the settings."
+        },
+        "bu": {
+          "name": "Drunk",
+          "description": "Amount actually drunk."
+        },
+        "lait": {
+          "name": "Milk",
+          "description": "Defaults to the first milk in the settings."
+        },
+        "lieu": {
+          "name": "Place",
+          "description": "Home, nanny…"
+        }
+      }
+    },
+    "completer_biberon": {
+      "name": "Complete a bottle",
+      "description": "Sets what the baby drank (last bottle to complete by default). Without an amount: all of it.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "id": {
+          "name": "ID",
+          "description": "Empty = last bottle to complete."
+        },
+        "bu": {
+          "name": "Drunk",
+          "description": "Amount drunk."
+        },
+        "reste": {
+          "name": "Left",
+          "description": "Amount left in the bottle."
+        }
+      }
+    },
+    "ajouter_repas": {
+      "name": "Add a meal",
+      "description": "Logs a solid-food meal (one or more foods).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "heure": {
+          "name": "Time",
+          "description": "Defaults to now."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "aliments": {
+          "name": "Foods",
+          "description": "IDs or names (“carotte”, “Œuf”)."
+        },
+        "quantite": {
+          "name": "Quantity",
+          "description": ""
+        },
+        "unite": {
+          "name": "Unit",
+          "description": ""
+        },
+        "gout": {
+          "name": "Liking",
+          "description": "Did the baby like it?"
+        },
+        "lieu": {
+          "name": "Place",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_reaction": {
+      "name": "Log a reaction",
+      "description": "Logs a reaction (suspected allergy or intolerance).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "heure": {
+          "name": "Time",
+          "description": "Defaults to now."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "aliments": {
+          "name": "Suspected foods",
+          "description": ""
+        },
+        "symptomes": {
+          "name": "Symptoms",
+          "description": ""
+        },
+        "gravite": {
+          "name": "Severity",
+          "description": ""
+        },
+        "delai": {
+          "name": "Delay after the meal",
+          "description": "In minutes."
+        },
+        "traitement": {
+          "name": "Treatment given",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_couche": {
+      "name": "Add a diaper",
+      "description": "Logs a diaper change.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "heure": {
+          "name": "Time",
+          "description": "Defaults to now."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "type": {
+          "name": "Type",
+          "description": ""
+        },
+        "aspect": {
+          "name": "Stool",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_soin": {
+      "name": "Add care",
+      "description": "Vitamin D, medicine, vaccine…",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "heure": {
+          "name": "Time",
+          "description": "Defaults to now."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "type": {
+          "name": "Type",
+          "description": ""
+        },
+        "nom": {
+          "name": "Name",
+          "description": "Medicine name."
+        },
+        "dose": {
+          "name": "Dose",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_mesure": {
+      "name": "Add a measurement",
+      "description": "Weight, length and/or head circumference.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "heure": {
+          "name": "Time",
+          "description": "Defaults to now."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "poids": {
+          "name": "Weight",
+          "description": ""
+        },
+        "taille": {
+          "name": "Length",
+          "description": ""
+        },
+        "perimetre_cranien": {
+          "name": "Head circumference",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_temperature": {
+      "name": "Add a temperature",
+      "description": "Logs a temperature.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "heure": {
+          "name": "Time",
+          "description": "Defaults to now."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "temperature": {
+          "name": "Temperature",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_note": {
+      "name": "Add a note",
+      "description": "Free note or milestone.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "heure": {
+          "name": "Time",
+          "description": "Defaults to now."
+        },
+        "texte": {
+          "name": "Text",
+          "description": ""
+        },
+        "jalon": {
+          "name": "Milestone",
+          "description": "First tooth, first steps…"
+        }
+      }
+    },
+    "sommeil": {
+      "name": "Sleep",
+      "description": "Starts or ends a sleep (toggle: one or the other).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "heure": {
+          "name": "Time",
+          "description": "Defaults to now."
+        },
+        "action": {
+          "name": "Action",
+          "description": ""
+        }
+      }
+    },
+    "supprimer_entree": {
+      "name": "Delete an entry",
+      "description": "Deletes an entry.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "id": {
+          "name": "ID",
+          "description": ""
+        }
+      }
+    },
+    "resume": {
+      "name": "Summary",
+      "description": "Returns a summary and the entries of a period (24 h by default).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "debut": {
+          "name": "Start",
+          "description": ""
+        },
+        "fin": {
+          "name": "End",
+          "description": ""
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_entry": {
+      "message": "No baby log loaded."
+    },
+    "several_entries": {
+      "message": "Several babies: set config_entry_id."
+    },
+    "no_bottle": {
+      "message": "No bottle to complete."
+    },
+    "not_sleeping": {
+      "message": "No sleep in progress."
+    },
+    "no_entry_id": {
+      "message": "Entry not found."
+    },
+    "invalid": {
+      "message": "Rejected: {error}"
+    }
+  }
+}

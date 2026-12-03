@@ -1,0 +1,953 @@
+/* Formulaires de saisie. */
+
+class BaseForm {
+  constructor(ctx, entry = null, defaults = {}) {
+    this.ctx = ctx;
+    this.entry = entry;
+    this.isEdit = Boolean(entry && entry.id);
+    this.s = { ts: new Date().toISOString(), note: "", ...defaults, ...(entry || {}) };
+  }
+
+  get data() {
+    return this.ctx.client.data;
+  }
+
+  get settings() {
+    return this.data.settings;
+  }
+
+  emoji() {
+    return TYPES[this.type]?.emoji || "";
+  }
+
+  title() {
+    const t = TYPES[this.type];
+    return `<span>${t.emoji}</span>${this.isEdit ? "Modifier · " : ""}${t.label}`;
+  }
+
+  footer() {
+    return ui.foot(this.isEdit);
+  }
+
+  handle(act, el) {
+    const field = el.dataset.field;
+    const v = el.dataset.v;
+    if (act === "shift") {
+      const minutes = Number(v);
+      this.s[field] = new Date(minutes === 0 ? Date.now() : new Date(this.s[field] || Date.now()).getTime() + minutes * MIN).toISOString();
+      if (minutes === 0) this.s[field] = new Date().toISOString();
+      return true;
+    }
+    if (act === "step") {
+      const current = num(this.s[field]) ?? 0;
+      this.s[field] = Math.max(0, Math.round((current + Number(v)) * 10) / 10);
+      this.changed?.(field);
+      return true;
+    }
+    if (act === "pick") {
+      this.s[field] = this.s[field] === v && this.unpickable?.includes(field) ? null : v;
+      this.changed?.(field);
+      return true;
+    }
+    if (act === "toggle") {
+      const list = new Set(this.s[field] || []);
+      list.has(v) ? list.delete(v) : list.add(v);
+      this.s[field] = [...list];
+      this.changed?.(field);
+      return true;
+    }
+    return this.act ? this.act(act, el) : false;
+  }
+
+  input(field, value, el, committed) {
+    if (el.type === "datetime-local") {
+      if (value) this.s[field] = fromLocalInput(value);
+      return committed && this.rerenderOnTime ? true : false;
+    }
+    if (el.type === "number") {
+      this.s[field] = value === "" ? null : num(value);
+      this.changed?.(field);
+      return committed && this.rerenderOnNumber ? true : false;
+    }
+    this.s[field] = value;
+    return this.onInput ? this.onInput(field, value, committed) : false;
+  }
+
+  payload() {
+    return {};
+  }
+
+  async save() {
+    const body = { ...this.payload(), ts: this.s.ts, note: (this.s.note || "").trim() || null };
+    if (this.isEdit) body.id = this.entry.id;
+    else body.type = this.type;
+    const saved = await this.ctx.client.saveEntry(body);
+    toast(this.isEdit ? "Modifié" : `${TYPES[this.type].emoji} ${TYPES[this.type].label} noté`);
+    this.afterSave?.(saved);
+    return true;
+  }
+
+  async remove() {
+    if (!confirm("Supprimer cette entrée ?")) return false;
+    const copy = { ...this.entry };
+    await this.ctx.client.deleteEntry(this.entry.id);
+    toast("Entrée supprimée", {
+      label: "Annuler",
+      run: () => {
+        const { id, by, by_name, created, updated, updated_by, notified, ...rest } = copy;
+        this.ctx.client.saveEntry(rest);
+      },
+    });
+    return true;
+  }
+}
+
+/* 🍼 Biberon */
+class BottleForm extends BaseForm {
+  type = "biberon";
+  constructor(ctx, entry, defaults = {}) {
+    const st = ctx.client.data.settings;
+    super(ctx, entry, {
+      prepared: st.bottle_ml,
+      consumed: entry ? entry.consumed : st.bottle_ml,
+      milk: (st.milks || [])[0] || null,
+      place: (st.places || [])[0] || null,
+      ...defaults,
+    });
+    this.later = this.s.consumed === null || this.s.consumed === undefined;
+    this.unpickable = ["milk", "place"];
+  }
+
+  changed(field) {
+    if (field === "prepared" && !this.later && this.s.consumed > this.s.prepared) this.s.consumed = this.s.prepared;
+  }
+
+  body() {
+    const s = this.s;
+    const presets = Object.fromEntries((this.settings.bottle_presets || []).map((p) => [String(p), `${p}`]));
+    const prepared = num(s.prepared) || 0;
+    const consumed = num(s.consumed);
+    const left = !this.later && consumed !== null ? prepared - consumed : null;
+    const opt = (list) => Object.fromEntries((list || []).map((x) => [x, x]));
+    return `
+      ${ui.time(s.ts)}
+      <div class="field"><label>Préparé</label>
+        ${ui.stepper("prepared", s.prepared, "ml", 10)}
+        <div style="margin-top:8px">${ui.chips("prepared_preset", presets, String(prepared), { color: TYPES.biberon.color })}</div>
+      </div>
+      <div class="field"><label>Bu</label>
+        <div class="chips" style="margin-bottom:10px">
+          <button class="chip ${!this.later && consumed === prepared ? "on" : ""}" style="--chip-color:${TYPES.biberon.color}" data-act="drunk" data-v="all">Tout</button>
+          <button class="chip ${!this.later && left === 30 ? "on" : ""}" style="--chip-color:${TYPES.biberon.color}" data-act="drunk" data-v="l30">Reste 30</button>
+          <button class="chip ${!this.later && consumed === Math.round(prepared / 2) ? "on" : ""}" style="--chip-color:${TYPES.biberon.color}" data-act="drunk" data-v="half">La moitié</button>
+          <button class="chip ${this.later ? "on" : ""}" style="--chip-color:#64748b" data-act="drunk" data-v="later">Plus tard</button>
+        </div>
+        ${
+          this.later
+            ? `<div class="hint">Le biberon restera « à compléter » : il suffira d'appuyer sur la quantité bue depuis l'accueil${
+                this.data.features.notify ? " ou de répondre à la notification" : ""
+              }.</div>`
+            : `${ui.stepper("consumed", s.consumed, "ml", 5)}
+               <div class="hint">${left !== null && left > 0 ? `Il reste ${left} ml.` : left !== null && left < 0 ? "⚠️ Plus que préparé ?" : "Biberon fini."}</div>`
+        }
+      </div>
+      ${(this.settings.milks || []).length > 1 ? `<div class="field"><label>Lait</label>${ui.chips("milk", opt(this.settings.milks), s.milk)}</div>` : ""}
+      ${(this.settings.places || []).length > 1 ? `<div class="field"><label>Lieu</label>${ui.chips("place", opt(this.settings.places), s.place)}</div>` : ""}
+      ${ui.note(s.note)}`;
+  }
+
+  act(act, el) {
+    const v = el.dataset.v;
+    const prepared = num(this.s.prepared) || 0;
+    if (act === "drunk") {
+      this.later = v === "later";
+      if (v === "all") this.s.consumed = prepared;
+      if (v === "l30") this.s.consumed = Math.max(prepared - 30, 0);
+      if (v === "half") this.s.consumed = Math.round(prepared / 2);
+      return true;
+    }
+    return false;
+  }
+
+  handle(act, el) {
+    if (act === "pick" && el.dataset.field === "prepared_preset") {
+      const wasAll = !this.later && this.s.consumed === this.s.prepared;
+      this.s.prepared = Number(el.dataset.v);
+      if (wasAll) this.s.consumed = this.s.prepared;
+      return true;
+    }
+    return super.handle(act, el);
+  }
+
+  payload() {
+    const prepared = num(this.s.prepared);
+    if (!prepared && prepared !== 0) throw new Error("quantité préparée manquante");
+    return {
+      prepared: Math.round(prepared),
+      consumed: this.later ? null : Math.round(num(this.s.consumed) ?? prepared),
+      milk: this.s.milk || null,
+      place: this.s.place || null,
+    };
+  }
+}
+
+/* Sélecteur d'aliments partagé (repas, réaction). */
+class FoodPicker {
+  constructor(form, { selected, onToggle, compact = false }) {
+    this.form = form;
+    this.selected = selected;
+    this.onToggle = onToggle;
+    this.compact = compact;
+    this.search = "";
+    this.open = new Set();
+  }
+
+  get data() {
+    return this.form.data;
+  }
+
+  chip(food) {
+    const stat = this.data.summary.foods[food.id] || { status: "jamais" };
+    const on = this.selected().includes(food.id);
+    const color = STATUS[stat.status]?.color || "#9ca3af";
+    return `<button class="chip food-chip ${on ? "on" : ""}" data-act="food" data-v="${esc(food.id)}">
+      <span>${esc(food.emoji)}</span>${esc(food.name)}${on ? "" : `<span class="dot" style="background:${color}"></span>`}</button>`;
+  }
+
+  recent() {
+    const seen = [];
+    const meals = this.data.entries.filter((e) => e.type === "repas");
+    for (const meal of meals) {
+      for (const item of meal.items || []) {
+        if (!seen.includes(item.food) && this.data.catalog[item.food]) seen.push(item.food);
+      }
+      if (seen.length >= 12) break;
+    }
+    return seen;
+  }
+
+  ideas() {
+    return this.data.foodList
+      .filter((f) => ["legume", "fruit"].includes(f.cat) && !f.allergens.length)
+      .filter((f) => (this.data.summary.foods[f.id]?.status || "jamais") === "jamais")
+      .slice(0, 10)
+      .map((f) => f.id);
+  }
+
+  html() {
+    return `<div class="field"><label>Ajouter un aliment</label>
+      <input type="text" data-f="food_search" placeholder="Rechercher (carotte, œuf, arachide…)" value="${esc(this.search)}" autocomplete="off">
+      <div data-part="picker" style="margin-top:12px">${this.results()}</div></div>`;
+  }
+
+  results() {
+    const data = this.data;
+    const q = fold(this.search.trim());
+    if (q) {
+      const hits = data.foodList.filter((f) => fold(f.name).includes(q) || fold(f.name_en || "").includes(q)).slice(0, 40);
+      const exact = hits.some((f) => fold(f.name) === q);
+      return `<div class="chips">${hits.map((f) => this.chip(f)).join("")}</div>
+        ${exact ? "" : `<button class="chip outline" style="margin-top:10px" data-act="food-new">+ Créer « ${esc(this.search.trim())} »</button>`}`;
+    }
+    const block = (title, ids) =>
+      ids.length
+        ? `<div class="label" style="margin-top:4px">${title}</div><div class="chips" style="margin-bottom:14px">${ids
+            .map((id) => this.chip(data.catalog[id]))
+            .join("")}</div>`
+        : "";
+    const cats = Object.entries(data.categories)
+      .map(([key, cat]) => {
+        const foods = data.foodList.filter((f) => f.cat === key);
+        if (!foods.length) return "";
+        const tried = foods.filter((f) => data.summary.foods[f.id]?.exposures).length;
+        const isOpen = this.open.has(key);
+        return `<div class="cat"><button class="cat-head" data-act="cat" data-v="${key}">
+            <span>${cat.emoji}</span>${esc(cat.name)}<span class="n">${tried}/${foods.length} ${isOpen ? "▾" : "▸"}</span></button>
+          ${isOpen ? `<div class="cat-body chips">${foods.map((f) => this.chip(f)).join("")}</div>` : ""}</div>`;
+      })
+      .join("");
+    return `${block("Récents", this.recent())}${this.compact ? "" : block("Idées · jamais goûtés", this.ideas())}${cats}`;
+  }
+
+  handle(act, el) {
+    if (act === "food") {
+      this.onToggle(el.dataset.v);
+      return true;
+    }
+    if (act === "cat") {
+      const key = el.dataset.v;
+      this.open.has(key) ? this.open.delete(key) : this.open.add(key);
+      return "picker";
+    }
+    if (act === "food-new") {
+      const name = this.search.trim();
+      CarnetSheet.open(
+        new FoodForm(this.form.ctx, null, { name }, async (food) => {
+          this.search = "";
+          this.onToggle(food.id);
+          this.form.sheet?.render();
+        }),
+      );
+      return false;
+    }
+    return null;
+  }
+}
+
+/* 🥄 Repas */
+class MealForm extends BaseForm {
+  type = "repas";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { items: [], place: null, ...defaults });
+    this.s.items = (this.s.items || []).map((i) => ({ ...i }));
+    this.unpickable = ["place"];
+    this.picker = new FoodPicker(this, {
+      selected: () => this.s.items.map((i) => i.food),
+      onToggle: (id) => {
+        const idx = this.s.items.findIndex((i) => i.food === id);
+        if (idx >= 0) this.s.items.splice(idx, 1);
+        else this.s.items.push({ food: id, qty: 1, unit: "cuilleres", accept: null });
+        this.picker.search = "";
+      },
+    });
+  }
+
+  isNew(id) {
+    const stat = this.data.summary.foods[id];
+    if (!stat || !stat.first) return true;
+    if (this.isEdit) return stat.first === this.entry.ts;
+    return false;
+  }
+
+  warnings() {
+    const data = this.data;
+    const out = [];
+    const ids = this.s.items.map((i) => i.food);
+    const news = ids.filter((id) => this.isNew(id));
+    const bad = ids.filter((id) => ["reaction", "eviter"].includes(data.summary.foods[id]?.status));
+    for (const id of bad) {
+      const st = data.summary.foods[id].status;
+      out.push(`<div class="alert red">⚠️ <b>${esc(foodName(data, id))}</b> : ${st === "eviter" ? "marqué « à éviter »" : "une réaction a déjà été notée"}.</div>`);
+    }
+    if (news.length > 1) {
+      out.push(`<div class="alert">🔍 <b>${news.length} nouveaux aliments</b> dans le même repas (${news
+        .map((id) => esc(foodName(data, id)))
+        .join(", ")}) : en cas de réaction, impossible de savoir lequel.</div>`);
+    }
+    const obs = data.summary.observation;
+    const others = (obs.foods || []).filter((id) => !ids.includes(id));
+    if (news.length && others.length && !this.isEdit) {
+      out.push(`<div class="alert">🔍 <b>${others.map((id) => esc(foodName(data, id))).join(", ")}</b> encore en observation jusqu'à ${fmt.weekday(
+        obs.until,
+      )}. Introduire un autre nouvel aliment maintenant brouille les pistes.</div>`);
+    }
+    for (const id of news) {
+      const allergens = data.catalog[id]?.allergens || [];
+      if (allergens.length) {
+        out.push(`<div class="alert blue">🧪 <b>${esc(foodName(data, id))}</b> contient un allergène majeur (${allergens
+          .map((a) => esc(data.allergens[a]?.name || a))
+          .join(", ")}). Le carnet le suivra ${this.settings.observation_days} jours.</div>`);
+      }
+    }
+    return out.join("");
+  }
+
+  body() {
+    const data = this.data;
+    const items = this.s.items
+      .map((item, idx) => {
+        const food = data.catalog[item.food] || { name: item.food, emoji: "🍽️" };
+        const stat = data.summary.foods[item.food] || { status: "jamais", exposures: 0 };
+        const st = STATUS[stat.status];
+        const fresh = this.isNew(item.food);
+        return `<div class="sel-item">
+          <div class="top"><span style="font-size:22px">${esc(food.emoji)}</span>
+            <span class="name">${esc(food.name)}</span>
+            ${fresh ? `<span class="badge" style="--b-bg:${tint("#f59e0b", 22)}">★ Nouveau</span>` : `<span class="badge" style="--b-bg:${tint(st.color, 20)}">${st.short} · ${stat.exposures}×</span>`}
+            <button class="mini" data-act="rm" data-v="${idx}" aria-label="Retirer">✕</button></div>
+          <div class="ctrl">
+            <button class="mini" data-act="qty" data-v="${idx}" data-d="-1">−</button>
+            <span class="qty">${item.qty ?? "–"}</span>
+            <button class="mini" data-act="qty" data-v="${idx}" data-d="1">+</button>
+            ${Object.entries(UNITS)
+              .map(([k, label]) => `<button class="mini ${item.unit === k ? "on" : ""}" data-act="unit" data-v="${idx}" data-u="${k}">${label}</button>`)
+              .join("")}
+            <span class="grow"></span>
+            ${Object.entries(ACCEPT)
+              .map(([k, a]) => `<button class="mini ${item.accept === k ? "on" : ""}" title="${a.label}" data-act="accept" data-v="${idx}" data-a="${k}">${a.emoji}</button>`)
+              .join("")}
+          </div></div>`;
+      })
+      .join("");
+    const opt = Object.fromEntries((this.settings.places || []).map((x) => [x, x]));
+    return `
+      ${ui.time(this.s.ts)}
+      ${items ? `<div class="label">Au menu</div><div class="sel">${items}</div>` : `<div class="alert blue" style="margin-bottom:14px">Choisissez un ou plusieurs aliments ci-dessous.</div>`}
+      <div class="stack" style="margin-bottom:14px">${this.warnings()}</div>
+      ${this.picker.html()}
+      ${(this.settings.places || []).length > 1 ? `<div class="field"><label>Lieu</label>${ui.chips("place", opt, this.s.place)}</div>` : ""}
+      ${ui.note(this.s.note)}`;
+  }
+
+  part(name) {
+    return name === "picker" ? this.picker.results() : "";
+  }
+
+  act(act, el) {
+    const picked = this.picker.handle(act, el);
+    if (picked !== null) return picked;
+    const idx = Number(el.dataset.v);
+    const item = this.s.items[idx];
+    if (act === "rm") this.s.items.splice(idx, 1);
+    if (act === "qty") {
+      const step = item.unit === "g" || item.unit === "ml" ? 10 : item.unit === "pot" ? 0.5 : 1;
+      item.qty = Math.max(0, Math.round(((item.qty || 0) + Number(el.dataset.d) * step) * 10) / 10);
+    }
+    if (act === "unit") {
+      item.unit = el.dataset.u;
+      item.qty = { g: 20, ml: 20, pot: 1 }[item.unit] || 1;
+    }
+    if (act === "accept") item.accept = item.accept === el.dataset.a ? null : el.dataset.a;
+    return true;
+  }
+
+  onInput(field, value) {
+    if (field === "food_search") {
+      this.picker.search = value;
+      return "picker";
+    }
+    return false;
+  }
+
+  payload() {
+    if (!this.s.items.length) throw new Error("choisissez au moins un aliment");
+    return {
+      items: this.s.items.map((i) => ({ food: i.food, qty: i.qty, unit: i.unit, accept: i.accept })),
+      place: this.s.place || null,
+    };
+  }
+}
+
+/* ⚠️ Réaction */
+class ReactionForm extends BaseForm {
+  type = "reaction";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { foods: [], symptoms: [], severity: null, onset: null, treatment: "", ...defaults });
+    this.unpickable = ["severity"];
+    this.onsetEdited = this.isEdit;
+    this.showPicker = false;
+    if (!this.isEdit && !this.s.foods.length) {
+      this.s.foods = this.suspects()
+        .filter((s) => s.fresh)
+        .map((s) => s.id);
+    }
+    this.autoOnset();
+    this.picker = new FoodPicker(this, {
+      compact: true,
+      selected: () => this.s.foods,
+      onToggle: (id) => {
+        const set = new Set(this.s.foods);
+        set.has(id) ? set.delete(id) : set.add(id);
+        this.s.foods = [...set];
+        this.picker.search = "";
+        this.autoOnset();
+      },
+    });
+  }
+
+  suspects() {
+    const at = new Date(this.s.ts).getTime();
+    const out = new Map();
+    for (const meal of this.data.entries) {
+      if (meal.type !== "repas") continue;
+      const t = new Date(meal.ts).getTime();
+      if (t > at || at - t > 48 * HOUR) continue;
+      for (const item of meal.items || []) {
+        if (out.has(item.food)) continue;
+        const stat = this.data.summary.foods[item.food];
+        const fresh = stat?.first && at - new Date(stat.first).getTime() <= 72 * HOUR;
+        out.set(item.food, { id: item.food, when: meal.ts, fresh });
+      }
+    }
+    return [...out.values()];
+  }
+
+  autoOnset() {
+    if (this.onsetEdited) return;
+    const at = new Date(this.s.ts).getTime();
+    const meals = this.data.entries.filter(
+      (e) => e.type === "repas" && new Date(e.ts).getTime() <= at && (e.items || []).some((i) => this.s.foods.includes(i.food)),
+    );
+    const last = meals[0];
+    this.s.onset = last && at - new Date(last.ts).getTime() <= 48 * HOUR ? Math.round((at - new Date(last.ts).getTime()) / MIN) : null;
+  }
+
+  changed(field) {
+    if (field === "onset") this.onsetEdited = true;
+  }
+
+  input(field, value, el, committed) {
+    const r = super.input(field, value, el, committed);
+    if (field === "ts") {
+      this.autoOnset();
+      return committed ? true : r;
+    }
+    return r;
+  }
+
+  urgent() {
+    const urgent = this.data.choices.symptoms_urgent;
+    return this.s.severity === "severe" || (this.s.symptoms || []).some((s) => urgent.includes(s));
+  }
+
+  body() {
+    const data = this.data;
+    const suspects = this.suspects();
+    const chosen = this.s.foods;
+    const extra = chosen.filter((id) => !suspects.some((s) => s.id === id));
+    const suspectChips = suspects
+      .map((s) => {
+        const on = chosen.includes(s.id);
+        return `<button class="chip ${on ? "on" : ""}" style="--chip-color:${TYPES.reaction.color}" data-act="food" data-v="${esc(s.id)}">
+          ${esc(foodEmoji(data, s.id))} ${esc(foodName(data, s.id))}${s.fresh ? " ★" : ""}<span class="tiny" style="opacity:.75">${fmt.ago(s.when, new Date(this.s.ts).getTime())}</span></button>`;
+      })
+      .concat(
+        extra.map(
+          (id) => `<button class="chip on" style="--chip-color:${TYPES.reaction.color}" data-act="food" data-v="${esc(id)}">${esc(foodEmoji(data, id))} ${esc(foodName(data, id))}</button>`,
+        ),
+      )
+      .join("");
+    return `
+      ${this.urgent() ? `<div class="alert red" style="margin-bottom:16px"><b>Signes possibles de réaction grave</b> (gonflement, gêne respiratoire, malaise) : <b>appelez le 15</b> (ou le 112) sans attendre.</div>` : ""}
+      ${ui.time(this.s.ts)}
+      <div class="field"><label>Aliments suspectés</label>
+        ${suspects.length || extra.length ? `<div class="chips">${suspectChips}</div><div class="hint">Repas des 48 dernières heures. ★ = introduit depuis moins de 3 jours.</div>` : `<div class="hint">Aucun repas noté dans les 48 h précédentes.</div>`}
+        <button class="chip outline" style="margin-top:10px" data-act="more-foods">${this.showPicker ? "Masquer la liste" : "+ Autre aliment"}</button>
+      </div>
+      ${this.showPicker ? this.picker.html() : ""}
+      <div class="field"><label>Symptômes</label>${ui.chips("symptoms", SYMPTOMS, this.s.symptoms, { multi: true, color: TYPES.reaction.color })}</div>
+      <div class="field"><label>Gravité</label>${ui.chips("severity", SEVERITY, this.s.severity, { color: TYPES.reaction.color })}</div>
+      <div class="field"><label>Délai après le repas</label>
+        ${ui.stepper("onset", this.s.onset, "min", 5)}
+        <div class="hint">${this.s.onset !== null && this.s.onset !== undefined ? `Soit ${fmt.dur(this.s.onset)} après le repas.` : "Inconnu."}${this.onsetEdited ? "" : " Calculé depuis le dernier repas avec ces aliments."}</div></div>
+      <div class="field"><label>Traitement donné</label><input type="text" data-f="treatment" value="${esc(this.s.treatment || "")}" placeholder="Antihistaminique, rien…"></div>
+      ${ui.note(this.s.note, "Observations")}
+      <div class="hint">Une photo de la peau peut aider l'allergologue : prenez-la avec l'appareil photo du téléphone.</div>`;
+  }
+
+  part(name) {
+    return name === "picker" ? this.picker.results() : "";
+  }
+
+  act(act, el) {
+    if (act === "more-foods") {
+      this.showPicker = !this.showPicker;
+      return true;
+    }
+    const picked = this.picker.handle(act, el);
+    return picked === null ? false : picked;
+  }
+
+  onInput(field, value) {
+    if (field === "food_search") {
+      this.picker.search = value;
+      return "picker";
+    }
+    return false;
+  }
+
+  payload() {
+    return {
+      foods: this.s.foods,
+      symptoms: this.s.symptoms,
+      severity: this.s.severity || null,
+      onset: this.s.onset === null || this.s.onset === undefined ? null : Math.round(this.s.onset),
+      treatment: (this.s.treatment || "").trim() || null,
+    };
+  }
+}
+
+/* 💧 Couche */
+class DiaperForm extends BaseForm {
+  type = "couche";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { kind: "pipi", aspect: null, flags: [], ...defaults });
+    this.unpickable = ["aspect"];
+  }
+
+  body() {
+    const poo = this.s.kind !== "pipi";
+    return `
+      <div class="field"><label>Type</label>${ui.chips("kind", Object.fromEntries(Object.entries(DIAPER).map(([k, v]) => [k, `${DIAPER_EMOJI[k]} ${v}`])), this.s.kind, { color: TYPES.couche.color })}</div>
+      ${poo ? `<div class="field"><label>Selles</label>${ui.chips("aspect", STOOL, this.s.aspect, { color: "#a16207" })}</div>
+        <div class="field"><label>À signaler</label>${ui.chips("flags", STOOL_FLAGS, this.s.flags, { multi: true, color: TYPES.reaction.color })}
+        ${(this.s.flags || []).includes("sang") ? `<div class="alert red" style="margin-top:10px">Du sang dans les selles est à signaler au médecin, surtout pendant la diversification.</div>` : ""}</div>` : ""}
+      ${ui.time(this.s.ts)}
+      ${ui.note(this.s.note)}`;
+  }
+
+  payload() {
+    const poo = this.s.kind !== "pipi";
+    return { kind: this.s.kind, aspect: poo ? this.s.aspect : null, flags: poo ? this.s.flags || [] : [] };
+  }
+}
+
+/* 😴 Sommeil */
+class SleepForm extends BaseForm {
+  type = "sommeil";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { end: null, ...defaults });
+    this.running = !this.s.end;
+  }
+
+  body() {
+    return `
+      ${ui.time(this.s.ts, "Endormi à")}
+      <div class="field"><label>Réveil</label>
+        <div class="seg" style="margin-bottom:10px">
+          <button class="${this.running ? "on" : ""}" data-act="running" data-v="1">Dort encore</button>
+          <button class="${this.running ? "" : "on"}" data-act="running" data-v="0">Réveillé</button>
+        </div>
+        ${this.running ? "" : `<input type="datetime-local" data-f="end" value="${esc(toLocalInput(this.s.end || new Date()))}">`}
+        ${!this.running && this.s.end ? `<div class="hint">Durée : ${fmt.dur((new Date(this.s.end) - new Date(this.s.ts)) / MIN)}</div>` : ""}
+      </div>
+      ${ui.note(this.s.note)}`;
+  }
+
+  act(act, el) {
+    if (act === "running") {
+      this.running = el.dataset.v === "1";
+      if (!this.running && !this.s.end) this.s.end = new Date().toISOString();
+      return true;
+    }
+    return false;
+  }
+
+  payload() {
+    if (!this.running && new Date(this.s.end) < new Date(this.s.ts)) throw new Error("le réveil est avant l'endormissement");
+    return { end: this.running ? null : this.s.end };
+  }
+}
+
+/* 💊 Soin */
+class CareForm extends BaseForm {
+  type = "soin";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { kind: "vitamine_d", name: "", dose: "", ...defaults });
+  }
+
+  names() {
+    const set = new Set(this.settings.medicines || []);
+    for (const m of this.data.summary.care.medicines) set.add(m.name);
+    return [...set];
+  }
+
+  body() {
+    const med = this.s.kind === "medicament";
+    const names = this.names();
+    const known = this.data.summary.care.medicines.find((m) => fold(m.name) === fold(this.s.name || ""));
+    return `
+      <div class="field"><label>Type</label>${ui.chips("kind", CARE, this.s.kind, { color: TYPES.soin.color })}</div>
+      ${
+        this.s.kind !== "vitamine_d"
+          ? `<div class="field"><label>${med ? "Médicament" : "Nom"}</label>
+          <input type="text" data-f="name" value="${esc(this.s.name || "")}" placeholder="${med ? "Doliprane 2,4 %…" : ""}">
+          ${names.length && med ? `<div class="chips" style="margin-top:8px">${names.map((n) => `<button class="chip" data-act="name" data-v="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}
+          ${known && med ? `<div class="alert blue" style="margin-top:10px">Dernière prise : <b>${fmt.ago(known.last)}</b> (${fmt.time(known.last)})${known.dose ? `, ${esc(known.dose)}` : ""} · ${known.count_24h} prise(s) sur 24 h.</div>` : ""}
+        </div>
+        <div class="field"><label>Dose</label><input type="text" data-f="dose" value="${esc(this.s.dose || "")}" placeholder="Ex. 1 dose-poids 6 kg"></div>`
+          : ""
+      }
+      ${ui.time(this.s.ts)}
+      ${ui.note(this.s.note)}`;
+  }
+
+  act(act, el) {
+    if (act === "name") {
+      this.s.name = el.dataset.v;
+      const known = this.data.summary.care.medicines.find((m) => m.name === el.dataset.v);
+      if (known?.dose && !this.s.dose) this.s.dose = known.dose;
+      return true;
+    }
+    return false;
+  }
+
+  onInput(field, value, committed) {
+    return field === "name" && committed;
+  }
+
+  payload() {
+    if (this.s.kind === "medicament" && !(this.s.name || "").trim()) throw new Error("nom du médicament manquant");
+    return {
+      kind: this.s.kind,
+      name: this.s.kind === "vitamine_d" ? null : (this.s.name || "").trim() || null,
+      dose: this.s.kind === "vitamine_d" ? null : (this.s.dose || "").trim() || null,
+    };
+  }
+}
+
+/* 📏 Mesure */
+class MeasureForm extends BaseForm {
+  type = "mesure";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { weight: null, length: null, head: null, ...defaults });
+  }
+
+  last(key) {
+    const rows = this.data.summary.growth.filter((g) => g[key]);
+    return rows[rows.length - 1];
+  }
+
+  field(key, label, unit, step) {
+    const prev = this.last(key);
+    return `<div class="field"><label>${label}</label>
+      <div class="stepper"><input type="number" inputmode="decimal" step="${step}" data-f="${key}" value="${this.s[key] ?? ""}" placeholder="—"><span class="unit">${unit}</span></div>
+      ${prev ? `<div class="hint">Dernière mesure : ${fmt.num(prev[key], 3)} ${unit} le ${fmt.dateShort(prev.ts)} (P${fmt.num(prev[`${key}_p`], 0)} OMS)</div>` : ""}</div>`;
+  }
+
+  body() {
+    return `
+      ${this.field("weight", "Poids", "kg", "0.01")}
+      ${this.field("length", "Taille", "cm", "0.1")}
+      ${this.field("head", "Périmètre crânien", "cm", "0.1")}
+      ${ui.time(this.s.ts, "Date")}
+      ${ui.note(this.s.note)}`;
+  }
+
+  payload() {
+    const out = { weight: num(this.s.weight), length: num(this.s.length), head: num(this.s.head) };
+    if (out.weight === null && out.length === null && out.head === null) throw new Error("au moins une mesure");
+    if (out.weight !== null && out.weight > 40) out.weight = out.weight / 1000; // saisi en grammes
+    return out;
+  }
+}
+
+/* 🌡️ Température */
+class TempForm extends BaseForm {
+  type = "temperature";
+  rerenderOnNumber = true;
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { temp: 37.0, ...defaults });
+  }
+
+  body() {
+    const t = num(this.s.temp);
+    return `
+      <div class="field"><label>Température</label>
+        <div class="stepper">
+          <button data-act="step" data-field="temp" data-v="-0.1">−</button>
+          <input type="number" inputmode="decimal" step="0.1" data-f="temp" value="${t ?? ""}">
+          <span class="unit">°C</span>
+          <button data-act="step" data-field="temp" data-v="0.1">+</button></div>
+        ${t >= 38 ? `<div class="alert red" style="margin-top:10px">Fièvre (≥ 38 °C).${this.data.summary.age.months < 3 ? " Avant 3 mois, toute fièvre doit faire consulter rapidement." : ""}</div>` : ""}
+      </div>
+      ${ui.time(this.s.ts)}
+      ${ui.note(this.s.note)}`;
+  }
+
+  payload() {
+    const t = num(this.s.temp);
+    if (t === null) throw new Error("température manquante");
+    return { temp: Math.round(t * 10) / 10 };
+  }
+}
+
+/* 📝 Note */
+class NoteForm extends BaseForm {
+  type = "note";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { milestone: false, ...defaults });
+  }
+
+  body() {
+    return `
+      <div class="field"><label>Note</label><textarea data-f="note" style="min-height:110px" placeholder="Ce qui s'est passé…">${esc(this.s.note || "")}</textarea></div>
+      <label class="switch"><input type="checkbox" data-f="milestone" ${this.s.milestone ? "checked" : ""}> ⭐ Grande première (dent, sourire, retournement…)</label>
+      ${ui.time(this.s.ts)}`;
+  }
+
+  async save() {
+    if (!(this.s.note || "").trim()) throw new Error("note vide");
+    return super.save();
+  }
+
+  payload() {
+    return { milestone: Boolean(this.s.milestone) };
+  }
+}
+
+/* Aliment personnel */
+class FoodForm {
+  constructor(ctx, food, defaults = {}, onSaved = null) {
+    this.ctx = ctx;
+    this.food = food;
+    this.isEdit = Boolean(food);
+    this.s = { name: "", cat: "autre", emoji: "🍽️", allergens: [], ...defaults, ...(food || {}) };
+    this.onSaved = onSaved;
+  }
+
+  get data() {
+    return this.ctx.client.data;
+  }
+
+  title() {
+    return `<span>${esc(this.s.emoji)}</span>${this.isEdit ? "Modifier l'aliment" : "Nouvel aliment"}`;
+  }
+
+  body() {
+    const cats = Object.fromEntries(Object.entries(this.data.categories).map(([k, c]) => [k, `${c.emoji} ${c.name}`]));
+    const allergens = Object.fromEntries(Object.entries(this.data.allergens).map(([k, a]) => [k, `${a.emoji} ${a.name}`]));
+    return `
+      <div class="field"><label>Nom</label><input type="text" data-f="name" value="${esc(this.s.name)}" placeholder="Purée maison, compote pomme-poire…"></div>
+      <div class="field"><label>Emoji</label><input type="text" data-f="emoji" value="${esc(this.s.emoji)}" style="width:90px;text-align:center;font-size:22px"></div>
+      <div class="field"><label>Catégorie</label>${ui.chips("cat", cats, this.s.cat)}</div>
+      <div class="field"><label>Allergènes contenus</label>${ui.chips("allergens", allergens, this.s.allergens, { multi: true, color: TYPES.reaction.color })}
+        <div class="hint">Important : c'est ce qui relie l'aliment au suivi des allergènes.</div></div>`;
+  }
+
+  footer() {
+    return ui.foot(this.isEdit);
+  }
+
+  handle(act, el) {
+    const v = el.dataset.v;
+    if (act === "pick") this.s.cat = v;
+    if (act === "toggle") {
+      const set = new Set(this.s.allergens);
+      set.has(v) ? set.delete(v) : set.add(v);
+      this.s.allergens = [...set];
+    }
+    return true;
+  }
+
+  input(field, value) {
+    this.s[field] = value;
+    return false;
+  }
+
+  async save() {
+    if (!this.s.name.trim()) throw new Error("nom manquant");
+    const saved = await this.ctx.client.saveFood({
+      id: this.isEdit ? this.food.id : null,
+      name: this.s.name.trim(),
+      cat: this.s.cat,
+      emoji: (this.s.emoji || "🍽️").trim() || "🍽️",
+      allergens: this.s.allergens,
+    });
+    toast("Aliment enregistré");
+    if (this.onSaved) await this.onSaved(saved);
+    return true;
+  }
+
+  async remove() {
+    if (!confirm("Supprimer cet aliment ?")) return false;
+    await this.ctx.client.deleteFood(this.food.id);
+    toast("Aliment supprimé");
+    return true;
+  }
+}
+
+/* Réglages partagés */
+class SettingsForm {
+  constructor(ctx) {
+    this.ctx = ctx;
+    const st = ctx.client.data.settings;
+    this.s = {
+      ...st,
+      bottle_presets: (st.bottle_presets || []).join(", "),
+      milks: (st.milks || []).join(", "),
+      places: (st.places || []).join(", "),
+      medicines: (st.medicines || []).join(", "),
+    };
+  }
+
+  get data() {
+    return this.ctx.client.data;
+  }
+
+  title() {
+    return "<span>⚙️</span>Réglages";
+  }
+
+  body() {
+    const s = this.s;
+    const f = this.data.features;
+    const list = (key, label, hint) =>
+      `<div class="field"><label>${label}</label><input type="text" data-f="${key}" value="${esc(s[key])}"><div class="hint">${hint}</div></div>`;
+    const numf = (key, label, unit, hint = "") =>
+      `<div class="field"><label>${label}</label><div class="stepper"><input type="number" inputmode="numeric" data-f="${key}" value="${s[key]}"><span class="unit">${unit}</span></div>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
+    return `
+      <div class="label">Biberons</div>
+      ${numf("bottle_ml", "Quantité habituelle", "ml", "Utilisée pour les biberons détectés et le bouton « Biberon ».")}
+      ${list("bottle_presets", "Quantités proposées", "Séparées par des virgules.")}
+      ${list("milks", "Laits", "Le premier est choisi par défaut.")}
+      ${list("places", "Lieux", "Ex. Maison, Nounou, Crèche, Mamie.")}
+      <div class="label" style="margin-top:22px">Diversification</div>
+      ${numf("observation_days", "Observation d'un nouvel aliment", "jours", "Durée pendant laquelle on évite d'introduire un autre aliment.")}
+      ${numf("tolerance_exposures", "« Bien toléré » après", "fois", "Nombre de prises sans réaction.")}
+      ${numf("allergen_reminder_days", "Rappeler un allergène après", "jours", "Un allergène déjà introduit est signalé s'il n'a pas été redonné depuis ce délai (0 = jamais). Suivez la fréquence conseillée par votre allergologue.")}
+      <div class="label" style="margin-top:22px">Santé</div>
+      <label class="switch"><input type="checkbox" data-f="vitamin_d" ${s.vitamin_d ? "checked" : ""}> Suivre la vitamine D quotidienne</label>
+      ${list("medicines", "Médicaments habituels", "Proposés en raccourci (ex. Doliprane 2,4 %).")}
+      <div class="alert blue" style="margin-top:18px">
+        Notifications « combien a-t-il bu ? » : <b>${f.notify ? "activées" : "désactivées"}</b> ·
+        détection de la machine : <b>${f.machine ? "activée" : "désactivée"}</b>.<br>
+        <span class="small">Ces deux options se règlent dans Paramètres → Appareils et services → Carnet de bébé → Configurer (administrateur).</span>
+      </div>`;
+  }
+
+  footer() {
+    return ui.foot(false);
+  }
+
+  handle() {
+    return false;
+  }
+
+  input(field, value) {
+    this.s[field] = value;
+    return false;
+  }
+
+  async save() {
+    const split = (v) =>
+      String(v || "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+    const s = this.s;
+    await this.ctx.client.saveSettings({
+      bottle_ml: Number(s.bottle_ml),
+      bottle_presets: split(s.bottle_presets).map(Number).filter((n) => n > 0),
+      milks: split(s.milks),
+      places: split(s.places),
+      observation_days: Number(s.observation_days),
+      tolerance_exposures: Number(s.tolerance_exposures),
+      allergen_reminder_days: Number(s.allergen_reminder_days),
+      vitamin_d: Boolean(s.vitamin_d),
+      medicines: split(s.medicines),
+    });
+    toast("Réglages enregistrés");
+    return true;
+  }
+}
+
+const FORMS = {
+  biberon: BottleForm,
+  repas: MealForm,
+  reaction: ReactionForm,
+  couche: DiaperForm,
+  sommeil: SleepForm,
+  soin: CareForm,
+  mesure: MeasureForm,
+  temperature: TempForm,
+  note: NoteForm,
+};
+
+function openEntry(ctx, entryOrType, defaults = {}) {
+  const entry = typeof entryOrType === "string" ? null : entryOrType;
+  const type = entry ? entry.type : entryOrType;
+  const Form = FORMS[type];
+  if (!Form) return null;
+  return CarnetSheet.open(new Form(ctx, entry, defaults));
+}

@@ -1,0 +1,534 @@
+{
+  "title": "Carnet de bébé",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Nouveau carnet",
+        "description": "Tout reste dans Home Assistant : rien n'est envoyé dans le cloud.",
+        "data": {
+          "name": "Prénom",
+          "birth_date": "Date de naissance",
+          "sex": "Sexe (pour les courbes de croissance OMS)",
+          "resume": "Reprendre des données existantes"
+        },
+        "data_description": {
+          "resume": "Un carnet supprimé laisse ses données sur le disque : choisissez-le pour le retrouver."
+        }
+      },
+      "reconfigure": {
+        "title": "Modifier le bébé",
+        "data": {
+          "name": "Prénom",
+          "birth_date": "Date de naissance",
+          "sex": "Sexe (pour les courbes de croissance OMS)"
+        }
+      }
+    },
+    "error": {
+      "invalid_date": "Date invalide.",
+      "future_date": "La date de naissance est dans le futur."
+    },
+    "abort": {
+      "already_configured": "Ce carnet existe déjà.",
+      "reconfigure_successful": "Modifié."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Notifications et détection",
+        "data": {
+          "notify_services": "Téléphones à notifier",
+          "notify_delay": "Délai avant « combien a-t-il bu ? »",
+          "vitamin_d_time": "Rappel de vitamine D à",
+          "machine_sensor": "Puissance de la machine à biberons",
+          "machine_threshold": "Seuil de préparation",
+          "machine_interval": "Écart minimal entre deux biberons"
+        },
+        "data_description": {
+          "notify_services": "Services notify de l'app mobile. Les deux parents reçoivent la question ; la réponse de l'un efface la notification chez l'autre.",
+          "notify_delay": "Temps laissé pour boire après la préparation (0 = tout de suite).",
+          "vitamin_d_time": "Vide = pas de rappel. Le rappel n'est envoyé que si la vitamine D n'est pas encore notée.",
+          "machine_sensor": "Optionnel. Un biberon « à compléter » est créé quand la puissance passe au-dessus du seuil.",
+          "machine_threshold": "Passage de ≤ seuil à > seuil, jamais au retour d'une indisponibilité.",
+          "machine_interval": "Une chauffe moins de X min après un biberon déjà noté est ignorée."
+        }
+      }
+    }
+  },
+  "selector": {
+    "sex": {
+      "options": {
+        "boy": "Garçon",
+        "girl": "Fille"
+      }
+    },
+    "unit": {
+      "options": {
+        "cuilleres": "cuillères",
+        "g": "g",
+        "ml": "ml",
+        "pot": "pot"
+      }
+    },
+    "acceptance": {
+      "options": {
+        "aime": "Aimé",
+        "neutre": "Mitigé",
+        "refuse": "Refusé"
+      }
+    },
+    "symptom": {
+      "options": {
+        "rougeurs_bouche": "Rougeurs autour de la bouche",
+        "plaques_urticaire": "Plaques / urticaire",
+        "eczema": "Eczéma qui s'aggrave",
+        "gonflement": "Gonflement (lèvres, yeux, visage)",
+        "vomissements": "Vomissements",
+        "diarrhee": "Diarrhée",
+        "sang_selles": "Sang dans les selles",
+        "douleurs_pleurs": "Douleurs, pleurs inhabituels",
+        "toux_sifflement": "Toux, sifflement",
+        "difficulte_respirer": "Difficulté à respirer",
+        "somnolence_paleur": "Somnolence, pâleur, malaise",
+        "autre": "Autre"
+      }
+    },
+    "severity": {
+      "options": {
+        "legere": "Légère",
+        "moderee": "Modérée",
+        "severe": "Sévère"
+      }
+    },
+    "diaper": {
+      "options": {
+        "pipi": "Pipi",
+        "selles": "Selles",
+        "mixte": "Pipi + selles"
+      }
+    },
+    "stool": {
+      "options": {
+        "liquide": "Liquide",
+        "mou": "Mou",
+        "normal": "Normal",
+        "dur": "Dur"
+      }
+    },
+    "care": {
+      "options": {
+        "vitamine_d": "Vitamine D",
+        "medicament": "Médicament",
+        "vaccin": "Vaccin",
+        "autre": "Autre"
+      }
+    },
+    "sleep_action": {
+      "options": {
+        "basculer": "Basculer",
+        "debut": "Début",
+        "fin": "Fin"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "dernier_biberon": {
+        "name": "Dernier biberon"
+      },
+      "lait_aujourd_hui": {
+        "name": "Lait bu aujourd'hui"
+      },
+      "biberons_aujourd_hui": {
+        "name": "Biberons aujourd'hui"
+      },
+      "lait_24h": {
+        "name": "Lait bu sur 24 h"
+      },
+      "prochain_biberon": {
+        "name": "Prochain biberon (estimation)"
+      },
+      "dernier_repas": {
+        "name": "Dernier repas"
+      },
+      "aliments_en_observation": {
+        "name": "Aliments en observation"
+      },
+      "aliments_introduits": {
+        "name": "Aliments introduits"
+      },
+      "allergenes_a_redonner": {
+        "name": "Allergènes à redonner"
+      },
+      "derniere_couche": {
+        "name": "Dernière couche"
+      },
+      "couches_aujourd_hui": {
+        "name": "Couches aujourd'hui"
+      },
+      "sommeil_aujourd_hui": {
+        "name": "Sommeil aujourd'hui"
+      },
+      "poids": {
+        "name": "Poids"
+      },
+      "age": {
+        "name": "Âge"
+      }
+    },
+    "binary_sensor": {
+      "biberon_a_completer": {
+        "name": "Biberon à compléter"
+      },
+      "observation_en_cours": {
+        "name": "Observation en cours"
+      },
+      "dort": {
+        "name": "Dort"
+      },
+      "vitamine_d_donnee": {
+        "name": "Vitamine D donnée"
+      }
+    },
+    "calendar": {
+      "journal": {
+        "name": "Journal"
+      }
+    }
+  },
+  "services": {
+    "ajouter_biberon": {
+      "name": "Ajouter un biberon",
+      "description": "Note un biberon. Sans « bu », il reste à compléter (une notification peut le demander).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "heure": {
+          "name": "Heure",
+          "description": "Par défaut : maintenant."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "prepare": {
+          "name": "Préparé",
+          "description": "Quantité préparée, par défaut celle des réglages."
+        },
+        "bu": {
+          "name": "Bu",
+          "description": "Quantité réellement bue."
+        },
+        "lait": {
+          "name": "Lait",
+          "description": "Par défaut le premier lait des réglages."
+        },
+        "lieu": {
+          "name": "Lieu",
+          "description": "Maison, nounou…"
+        }
+      }
+    },
+    "completer_biberon": {
+      "name": "Compléter un biberon",
+      "description": "Indique ce que le bébé a bu (dernier biberon à compléter par défaut). Sans quantité : tout a été bu.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "id": {
+          "name": "Identifiant",
+          "description": "Vide = dernier biberon à compléter."
+        },
+        "bu": {
+          "name": "Bu",
+          "description": "Quantité bue."
+        },
+        "reste": {
+          "name": "Reste",
+          "description": "Quantité restée dans le biberon."
+        }
+      }
+    },
+    "ajouter_repas": {
+      "name": "Ajouter un repas",
+      "description": "Note un repas de diversification (un ou plusieurs aliments).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "heure": {
+          "name": "Heure",
+          "description": "Par défaut : maintenant."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "aliments": {
+          "name": "Aliments",
+          "description": "Identifiants ou noms (« carotte », « Œuf »)."
+        },
+        "quantite": {
+          "name": "Quantité",
+          "description": ""
+        },
+        "unite": {
+          "name": "Unité",
+          "description": ""
+        },
+        "gout": {
+          "name": "Accueil",
+          "description": "A-t-il aimé ?"
+        },
+        "lieu": {
+          "name": "Lieu",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_reaction": {
+      "name": "Noter une réaction",
+      "description": "Note une réaction (allergie ou intolérance suspectée).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "heure": {
+          "name": "Heure",
+          "description": "Par défaut : maintenant."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "aliments": {
+          "name": "Aliments suspectés",
+          "description": ""
+        },
+        "symptomes": {
+          "name": "Symptômes",
+          "description": ""
+        },
+        "gravite": {
+          "name": "Gravité",
+          "description": ""
+        },
+        "delai": {
+          "name": "Délai après le repas",
+          "description": "En minutes."
+        },
+        "traitement": {
+          "name": "Traitement donné",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_couche": {
+      "name": "Ajouter une couche",
+      "description": "Note un change.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "heure": {
+          "name": "Heure",
+          "description": "Par défaut : maintenant."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "type": {
+          "name": "Type",
+          "description": ""
+        },
+        "aspect": {
+          "name": "Aspect des selles",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_soin": {
+      "name": "Ajouter un soin",
+      "description": "Vitamine D, médicament, vaccin…",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "heure": {
+          "name": "Heure",
+          "description": "Par défaut : maintenant."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "type": {
+          "name": "Type",
+          "description": ""
+        },
+        "nom": {
+          "name": "Nom",
+          "description": "Nom du médicament."
+        },
+        "dose": {
+          "name": "Dose",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_mesure": {
+      "name": "Ajouter une mesure",
+      "description": "Poids, taille et/ou périmètre crânien.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "heure": {
+          "name": "Heure",
+          "description": "Par défaut : maintenant."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "poids": {
+          "name": "Poids",
+          "description": ""
+        },
+        "taille": {
+          "name": "Taille",
+          "description": ""
+        },
+        "perimetre_cranien": {
+          "name": "Périmètre crânien",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_temperature": {
+      "name": "Ajouter une température",
+      "description": "Note une prise de température.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "heure": {
+          "name": "Heure",
+          "description": "Par défaut : maintenant."
+        },
+        "note": {
+          "name": "Note",
+          "description": ""
+        },
+        "temperature": {
+          "name": "Température",
+          "description": ""
+        }
+      }
+    },
+    "ajouter_note": {
+      "name": "Ajouter une note",
+      "description": "Note libre ou grande première (jalon).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "heure": {
+          "name": "Heure",
+          "description": "Par défaut : maintenant."
+        },
+        "texte": {
+          "name": "Texte",
+          "description": ""
+        },
+        "jalon": {
+          "name": "Grande première",
+          "description": "Première dent, premiers pas…"
+        }
+      }
+    },
+    "sommeil": {
+      "name": "Sommeil",
+      "description": "Début ou fin d'un sommeil (basculer : l'un ou l'autre selon l'état).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "heure": {
+          "name": "Heure",
+          "description": "Par défaut : maintenant."
+        },
+        "action": {
+          "name": "Action",
+          "description": ""
+        }
+      }
+    },
+    "supprimer_entree": {
+      "name": "Supprimer une entrée",
+      "description": "Supprime une entrée du carnet.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "id": {
+          "name": "Identifiant",
+          "description": ""
+        }
+      }
+    },
+    "resume": {
+      "name": "Résumé",
+      "description": "Renvoie une synthèse et les entrées d'une période (24 h par défaut).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "debut": {
+          "name": "Début",
+          "description": ""
+        },
+        "fin": {
+          "name": "Fin",
+          "description": ""
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "no_entry": {
+      "message": "Aucun carnet de bébé chargé."
+    },
+    "several_entries": {
+      "message": "Plusieurs bébés : précisez config_entry_id."
+    },
+    "no_bottle": {
+      "message": "Aucun biberon à compléter."
+    },
+    "not_sleeping": {
+      "message": "Aucun sommeil en cours."
+    },
+    "no_entry_id": {
+      "message": "Entrée introuvable."
+    },
+    "invalid": {
+      "message": "Donnée refusée : {error}"
+    }
+  }
+}

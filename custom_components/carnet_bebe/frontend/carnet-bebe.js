@@ -1,0 +1,3316 @@
+/* Carnet de bébé — fichier généré par scripts/build_frontend.py depuis frontend-src/. */
+
+/* ===== core.js ===== */
+/* Carnet de bébé — cœur : constantes, outils, accès aux données. */
+
+const CB_VERSION = "0.1.0";
+
+const TYPES = {
+  biberon: { emoji: "🍼", color: "#4f8ef7", label: "Biberon" },
+  repas: { emoji: "🥄", color: "#f59e0b", label: "Repas" },
+  couche: { emoji: "💧", color: "#14b8a6", label: "Couche" },
+  sommeil: { emoji: "😴", color: "#8b5cf6", label: "Sommeil" },
+  soin: { emoji: "💊", color: "#10b981", label: "Soin" },
+  reaction: { emoji: "⚠️", color: "#ef4444", label: "Réaction" },
+  mesure: { emoji: "📏", color: "#ec4899", label: "Mesure" },
+  temperature: { emoji: "🌡️", color: "#f97316", label: "Température" },
+  note: { emoji: "📝", color: "#64748b", label: "Note" },
+};
+
+const STATUS = {
+  jamais: { label: "Jamais goûté", short: "À découvrir", color: "#9ca3af" },
+  observation: { label: "En observation", short: "Observation", color: "#f59e0b" },
+  introduit: { label: "Introduit", short: "Introduit", color: "#84cc16" },
+  tolere: { label: "Bien toléré", short: "Toléré", color: "#22c55e" },
+  reaction: { label: "Réaction notée", short: "Réaction", color: "#ef4444" },
+  eviter: { label: "À éviter", short: "À éviter", color: "#9f1239" },
+};
+
+const SYMPTOMS = {
+  rougeurs_bouche: "Rougeurs autour de la bouche",
+  plaques_urticaire: "Plaques / urticaire",
+  eczema: "Eczéma qui s'aggrave",
+  gonflement: "Gonflement lèvres / yeux / visage",
+  vomissements: "Vomissements",
+  diarrhee: "Diarrhée",
+  sang_selles: "Sang dans les selles",
+  douleurs_pleurs: "Douleurs, pleurs inhabituels",
+  toux_sifflement: "Toux, sifflement",
+  difficulte_respirer: "Gêne pour respirer",
+  somnolence_paleur: "Somnolence, pâleur, malaise",
+  autre: "Autre",
+};
+const SEVERITY = { legere: "Légère", moderee: "Modérée", severe: "Sévère" };
+const DIAPER = { pipi: "Pipi", selles: "Selles", mixte: "Pipi + selles" };
+const DIAPER_EMOJI = { pipi: "💧", selles: "💩", mixte: "💩" };
+const STOOL = { liquide: "Liquide", mou: "Mou", normal: "Normal", dur: "Dur" };
+const STOOL_FLAGS = { sang: "Sang", glaires: "Glaires", couleur: "Couleur inhabituelle" };
+const CARE = { vitamine_d: "Vitamine D", medicament: "Médicament", vaccin: "Vaccin", autre: "Autre" };
+const ACCEPT = {
+  aime: { emoji: "😋", label: "Aimé" },
+  neutre: { emoji: "😐", label: "Mitigé" },
+  refuse: { emoji: "🙅", label: "Refusé" },
+};
+const UNITS = { cuilleres: "c.", g: "g", ml: "ml", pot: "pot" };
+const UNIT_NAMES = { cuilleres: "cuillères", g: "grammes", ml: "ml", pot: "pot(s)" };
+
+const MIN = 60000;
+const HOUR = 60 * MIN;
+const DAY = 24 * HOUR;
+
+function esc(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function fold(value) {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/œ/g, "oe")
+    .replace(/æ/g, "ae");
+}
+
+function pad(n) {
+  return String(n).padStart(2, "0");
+}
+
+function dayKey(date) {
+  const d = date instanceof Date ? date : new Date(date);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function startOfDay(date) {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+const fmt = {
+  time(value) {
+    const d = new Date(value);
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  },
+  day(value, withYear = false) {
+    const d = new Date(value);
+    const today = startOfDay(new Date());
+    const diff = Math.round((today - startOfDay(d)) / DAY);
+    if (diff === 0) return "Aujourd'hui";
+    if (diff === 1) return "Hier";
+    if (diff === -1) return "Demain";
+    const opts = { weekday: "long", day: "numeric", month: "short" };
+    if (withYear || d.getFullYear() !== today.getFullYear()) opts.year = "numeric";
+    const s = d.toLocaleDateString("fr-FR", opts);
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  },
+  date(value) {
+    return new Date(value).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+  },
+  dateShort(value) {
+    return new Date(value).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  },
+  weekday(value) {
+    const d = new Date(value);
+    const diff = Math.round((startOfDay(d) - startOfDay(new Date())) / DAY);
+    if (diff === 0) return `aujourd'hui à ${fmt.time(d)}`;
+    if (diff === 1) return `demain à ${fmt.time(d)}`;
+    return `${d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric" })} à ${fmt.time(d)}`;
+  },
+  dur(minutes) {
+    const m = Math.max(0, Math.round(minutes));
+    if (m < 60) return `${m} min`;
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    return r ? `${h} h ${pad(r)}` : `${h} h`;
+  },
+  ago(value, now = Date.now()) {
+    const ms = now - new Date(value).getTime();
+    if (ms < MIN) return "à l'instant";
+    if (ms < DAY) return `il y a ${fmt.dur(ms / MIN)}`;
+    const days = Math.floor(ms / DAY);
+    return days === 1 ? "hier" : `il y a ${days} j`;
+  },
+  num(value, digits = 1) {
+    if (value === null || value === undefined || value === "") return "—";
+    return Number(value).toLocaleString("fr-FR", { maximumFractionDigits: digits });
+  },
+  ml(value) {
+    return value === null || value === undefined ? "—" : `${Math.round(value)} ml`;
+  },
+  age(age) {
+    if (!age) return "";
+    if (age.months < 1) return `${age.weeks} sem. ${age.days % 7} j`;
+    return age.rem_days ? `${age.months} mois ${age.rem_days} j` : `${age.months} mois`;
+  },
+};
+
+function toLocalInput(value) {
+  const d = value ? new Date(value) : new Date();
+  return `${dayKey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fromLocalInput(value) {
+  if (!value) return new Date().toISOString();
+  return new Date(value).toISOString();
+}
+
+function initials(name) {
+  return String(name || "?")
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase())
+    .join("");
+}
+
+function tint(color, pct = 14) {
+  return `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+}
+
+/* Accès aux données : un client partagé par carnet (panneau + cartes). */
+class CarnetClient {
+  static _clients = new Map();
+
+  static get(hass, entryId) {
+    let client = CarnetClient._clients.get(entryId);
+    if (!client) {
+      client = new CarnetClient(hass, entryId);
+      CarnetClient._clients.set(entryId, client);
+    }
+    client.hass = hass;
+    return client;
+  }
+
+  static async babies(hass) {
+    if (!CarnetClient._babies) CarnetClient._babies = hass.callWS({ type: "carnet_bebe/babies" });
+    try {
+      return await CarnetClient._babies;
+    } catch (err) {
+      CarnetClient._babies = null;
+      throw err;
+    }
+  }
+
+  constructor(hass, entryId) {
+    this.hass = hass;
+    this.entryId = entryId;
+    this.data = null;
+    this.error = null;
+    this._listeners = new Set();
+    this._unsub = null;
+    this._loading = null;
+    this._reloadTimer = null;
+    this.older = [];
+  }
+
+  ws(type, payload = {}) {
+    return this.hass.callWS({ type: `carnet_bebe/${type}`, entry_id: this.entryId, ...payload });
+  }
+
+  on(listener) {
+    this._listeners.add(listener);
+    this._subscribe();
+    if (this.data) listener(this.data, null);
+    else this.load();
+    return () => {
+      this._listeners.delete(listener);
+      if (!this._listeners.size) this._unsubscribe();
+    };
+  }
+
+  _emit(change) {
+    for (const listener of this._listeners) {
+      try {
+        listener(this.data, change);
+      } catch (err) {
+        console.error("carnet-bebe", err);
+      }
+    }
+  }
+
+  async load() {
+    if (this._loading) return this._loading;
+    this._loading = (async () => {
+      try {
+        this.data = await this.ws("data", { days: 45 });
+        this._index();
+        this.error = null;
+      } catch (err) {
+        this.error = err;
+        console.error("carnet-bebe: chargement impossible", err);
+      } finally {
+        this._loading = null;
+      }
+      this._emit(null);
+      return this.data;
+    })();
+    return this._loading;
+  }
+
+  _index() {
+    const d = this.data;
+    d.byId = new Map(d.entries.map((e) => [e.id, e]));
+    d.foodList = Object.values(d.catalog).sort((a, b) => a.order - b.order);
+  }
+
+  async _subscribe() {
+    if (this._unsub || this._subscribing) return;
+    this._subscribing = true;
+    try {
+      this._unsub = await this.hass.connection.subscribeMessage(
+        (ev) => {
+          if (this.data && ev.revision === this.data.revision) return;
+          clearTimeout(this._reloadTimer);
+          this._reloadTimer = setTimeout(async () => {
+            await this.load();
+            this._emit(ev);
+          }, 250);
+        },
+        { type: "carnet_bebe/subscribe", entry_id: this.entryId },
+      );
+    } catch (err) {
+      console.error("carnet-bebe: abonnement impossible", err);
+    } finally {
+      this._subscribing = false;
+    }
+  }
+
+  _unsubscribe() {
+    if (this._unsub) {
+      this._unsub();
+      this._unsub = null;
+    }
+  }
+
+  async _mutate(promise) {
+    const result = await promise;
+    await this.load();
+    return result;
+  }
+
+  saveEntry(entry) {
+    return this._mutate(this.ws("entry/save", { entry }));
+  }
+
+  deleteEntry(id) {
+    return this._mutate(this.ws("entry/delete", { item_id: id }));
+  }
+
+  saveFood(food) {
+    return this._mutate(this.ws("food/save", { food }));
+  }
+
+  deleteFood(id) {
+    return this._mutate(this.ws("food/delete", { food: id }));
+  }
+
+  override(food, status, note) {
+    return this._mutate(this.ws("food/override", { food, status, note }));
+  }
+
+  saveSettings(settings) {
+    return this._mutate(this.ws("settings", { settings }));
+  }
+
+  entries(params) {
+    return this.ws("entries", params);
+  }
+
+  exportData() {
+    return this.ws("export");
+  }
+
+  importData(data) {
+    return this._mutate(this.ws("import", { data }));
+  }
+}
+
+/* Petites aides de lecture des données. */
+function foodName(data, id) {
+  return data.catalog[id]?.name || id;
+}
+
+function foodEmoji(data, id) {
+  return data.catalog[id]?.emoji || "🍽️";
+}
+
+function entryTitle(data, e) {
+  switch (e.type) {
+    case "biberon": {
+      if (e.consumed === null || e.consumed === undefined) return `Biberon ${e.prepared ?? "?"} ml · à compléter`;
+      if (e.prepared && e.prepared !== e.consumed) return `Biberon ${e.consumed} ml bus sur ${e.prepared}`;
+      return `Biberon ${e.consumed} ml`;
+    }
+    case "repas":
+      return (e.items || []).map((i) => `${foodEmoji(data, i.food)} ${foodName(data, i.food)}`).join(", ");
+    case "reaction":
+      return `Réaction ${SEVERITY[e.severity] ? SEVERITY[e.severity].toLowerCase() : ""}${
+        e.foods?.length ? ` · ${e.foods.map((f) => foodName(data, f)).join(", ")}` : ""
+      }`;
+    case "couche":
+      return DIAPER[e.kind] || "Couche";
+    case "sommeil":
+      if (!e.end) return "Sommeil en cours";
+      return `Sommeil · ${fmt.dur((new Date(e.end) - new Date(e.ts)) / MIN)}`;
+    case "soin":
+      if (e.kind === "vitamine_d") return "Vitamine D";
+      return `${e.name || CARE[e.kind] || "Soin"}${e.dose ? ` · ${e.dose}` : ""}`;
+    case "mesure":
+      return [
+        e.weight ? `${fmt.num(e.weight, 3)} kg` : "",
+        e.length ? `${fmt.num(e.length)} cm` : "",
+        e.head ? `PC ${fmt.num(e.head)} cm` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "temperature":
+      return `${fmt.num(e.temp)} °C${e.temp >= 38 ? " · fièvre" : ""}`;
+    case "note":
+      return e.note || (e.milestone ? "Grande première" : "Note");
+    default:
+      return e.type;
+  }
+}
+
+function entryDetail(data, e) {
+  const parts = [];
+  if (e.type === "biberon") {
+    if (e.milk) parts.push(e.milk);
+    if (e.place) parts.push(e.place);
+    if (e.auto) parts.push("détecté");
+  }
+  if (e.type === "repas") {
+    const first = (data.summary.foods && e.items) || [];
+    const news = first.filter((i) => data.summary.foods[i.food]?.first === e.ts).map((i) => foodName(data, i.food));
+    if (news.length) parts.push(`★ nouveau : ${news.join(", ")}`);
+    const accepts = (e.items || []).filter((i) => i.accept).map((i) => ACCEPT[i.accept].emoji);
+    if (accepts.length) parts.push(accepts.join(""));
+  }
+  if (e.type === "reaction" && e.symptoms?.length) parts.push(e.symptoms.map((s) => SYMPTOMS[s] || s).join(", "));
+  if (e.type === "couche" && e.aspect && e.kind !== "pipi") parts.push(STOOL[e.aspect]);
+  if (e.type === "couche" && e.flags?.length) parts.push(e.flags.map((f) => STOOL_FLAGS[f]).join(", "));
+  if (e.type === "sommeil" && e.end) parts.push(`${fmt.time(e.ts)} → ${fmt.time(e.end)}`);
+  if (e.note && e.type !== "note") parts.push(e.note);
+  return parts.join(" · ");
+}
+
+/* Feuille de style commune (panneau, carte, fenêtres). */
+const BASE_CSS = `
+  :host {
+    --cb-bg: var(--primary-background-color, #f4f5f9);
+    --cb-card: var(--card-background-color, var(--ha-card-background, #fff));
+    --cb-text: var(--primary-text-color, #1c1c1e);
+    --cb-muted: var(--secondary-text-color, #6b7280);
+    --cb-line: var(--divider-color, rgba(127,127,127,.18));
+    --cb-accent: var(--primary-color, #4f8ef7);
+    --cb-radius: 18px;
+    --cb-chip: color-mix(in srgb, var(--cb-text) 7%, transparent);
+    font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, -apple-system, system-ui, "Segoe UI", Roboto, sans-serif));
+    color: var(--cb-text);
+    -webkit-tap-highlight-color: transparent;
+  }
+  * { box-sizing: border-box; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+  input, textarea, select { font: inherit; color: var(--cb-text); }
+  .muted { color: var(--cb-muted); }
+  .small { font-size: 13px; }
+  .tiny { font-size: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; }
+  .grow { flex: 1; min-width: 0; }
+  .wrap { flex-wrap: wrap; }
+  .card {
+    background: var(--cb-card);
+    border-radius: var(--cb-radius);
+    padding: 16px;
+    box-shadow: var(--ha-card-box-shadow, 0 1px 2px rgba(0,0,0,.05));
+    border: 1px solid var(--ha-card-border-color, var(--cb-line));
+  }
+  .card h3 { margin: 0 0 10px; font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+  .card h3 .right { margin-left: auto; font-weight: 500; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    min-height: 36px; padding: 6px 12px; border-radius: 999px;
+    background: var(--cb-chip); font-size: 14px; white-space: nowrap;
+    border: 1.5px solid transparent;
+  }
+  .chip.on { background: var(--chip-color, var(--cb-accent)); color: #fff; }
+  .chip.outline { background: transparent; border-color: var(--cb-line); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 44px; padding: 10px 18px; border-radius: 14px;
+    background: var(--cb-chip); font-weight: 600; font-size: 15px;
+  }
+  .btn.primary { background: var(--cb-accent); color: #fff; }
+  .btn.danger { color: #dc2626; }
+  .btn.block { width: 100%; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
+    border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--b-bg, var(--cb-chip)); color: var(--b-fg, var(--cb-text));
+  }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+  .who {
+    width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center;
+    font-size: 10px; font-weight: 700; background: var(--cb-chip); color: var(--cb-muted); flex: none;
+  }
+  .empty { text-align: center; padding: 24px 12px; color: var(--cb-muted); font-size: 14px; }
+  .alert {
+    border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.4;
+    background: var(--a-bg, ${tint("#f59e0b", 16)}); border: 1px solid var(--a-line, ${tint("#f59e0b", 40)});
+  }
+  .alert.red { --a-bg: ${tint("#ef4444", 14)}; --a-line: ${tint("#ef4444", 45)}; }
+  .alert.blue { --a-bg: ${tint("#4f8ef7", 12)}; --a-line: ${tint("#4f8ef7", 40)}; }
+  .alert.green { --a-bg: ${tint("#22c55e", 12)}; --a-line: ${tint("#22c55e", 40)}; }
+  .alert b { font-weight: 650; }
+  .list-item {
+    display: flex; align-items: center; gap: 12px; padding: 10px 2px; width: 100%; text-align: left;
+    border-bottom: 1px solid var(--cb-line);
+  }
+  .list-item:last-child { border-bottom: 0; }
+  .ico {
+    width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 19px; flex: none;
+    background: var(--i-bg, var(--cb-chip));
+  }
+  .t { font-size: 15px; line-height: 1.25; }
+  .s { font-size: 13px; color: var(--cb-muted); line-height: 1.3; margin-top: 2px; }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .time { font-variant-numeric: tabular-nums; color: var(--cb-muted); font-size: 13px; flex: none; }
+`;
+
+/* ===== sheet.js ===== */
+/* Fenêtres (feuilles) et messages, posés sur <body> pour échapper aux conteneurs de HA. */
+
+const SHEET_CSS = `
+  ${BASE_CSS}
+  .backdrop {
+    position: fixed; inset: 0; background: rgba(0,0,0,.42); z-index: 1000;
+    opacity: 0; transition: opacity .18s ease;
+  }
+  .sheet {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 1001;
+    max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column;
+    background: var(--cb-bg); border-radius: 22px 22px 0 0;
+    box-shadow: 0 -8px 30px rgba(0,0,0,.25);
+    transform: translateY(100%); transition: transform .22s cubic-bezier(.2,.8,.2,1);
+  }
+  .open .backdrop { opacity: 1; }
+  .open .sheet { transform: none; }
+  @media (min-width: 700px) {
+    .sheet {
+      left: 50%; right: auto; bottom: auto; top: 50%; width: min(600px, 94vw); max-height: 88vh;
+      border-radius: 22px; transform: translate(-50%, -46%); opacity: 0;
+      transition: transform .2s ease, opacity .2s ease;
+    }
+    .open .sheet { transform: translate(-50%, -50%); opacity: 1; }
+  }
+  .head {
+    display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px;
+    border-bottom: 1px solid var(--cb-line);
+  }
+  .head .grip { position: absolute; top: 6px; left: 50%; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px; background: var(--cb-line); }
+  .head h2 { margin: 0; font-size: 18px; font-weight: 700; flex: 1; display: flex; align-items: center; gap: 10px; }
+  .x { width: 36px; height: 36px; border-radius: 50%; background: var(--cb-chip); font-size: 18px; display: grid; place-items: center; }
+  .body { overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 20px; -webkit-overflow-scrolling: touch; }
+  .foot {
+    display: flex; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--cb-line); background: var(--cb-bg);
+  }
+  .foot .btn { flex: 1; }
+  .foot .btn.danger { flex: 0 0 auto; }
+  .field { margin-bottom: 18px; }
+  .field > label, .label { display: block; font-size: 13px; font-weight: 650; color: var(--cb-muted); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .03em; }
+  .input, input[type=text], input[type=number], input[type=datetime-local], input[type=date], textarea, select {
+    width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 12px; font-size: 16px;
+    border: 1px solid var(--cb-line); background: var(--cb-card); outline: none;
+  }
+  input:focus, textarea:focus { border-color: var(--cb-accent); }
+  textarea { min-height: 70px; resize: vertical; }
+  .stepper { display: flex; align-items: center; gap: 8px; }
+  .stepper button { width: 48px; height: 48px; border-radius: 14px; background: var(--cb-chip); font-size: 22px; font-weight: 600; flex: none; }
+  .stepper input { text-align: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stepper .unit { color: var(--cb-muted); font-weight: 600; flex: none; }
+  .seg { display: flex; background: var(--cb-chip); border-radius: 14px; padding: 4px; gap: 4px; }
+  .seg button { flex: 1; min-height: 40px; border-radius: 11px; font-weight: 600; font-size: 14px; }
+  .seg button.on { background: var(--cb-card); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  .sel { display: grid; gap: 10px; margin-bottom: 14px; }
+  .sel-item { background: var(--cb-card); border-radius: 14px; padding: 10px 12px; border: 1px solid var(--cb-line); }
+  .sel-item .top { display: flex; align-items: center; gap: 8px; }
+  .sel-item .name { flex: 1; font-weight: 650; }
+  .sel-item .ctrl { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .mini { min-width: 36px; height: 36px; border-radius: 10px; background: var(--cb-chip); font-weight: 700; padding: 0 8px; }
+  .mini.on { background: var(--cb-accent); color: #fff; }
+  .qty { min-width: 44px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .cat { margin-top: 10px; }
+  .cat-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 2px; font-weight: 650; border-bottom: 1px solid var(--cb-line); }
+  .cat-head .n { margin-left: auto; font-weight: 500; font-size: 13px; color: var(--cb-muted); }
+  .cat-body { padding: 10px 0 4px; }
+  .food-chip { --chip-color: var(--cb-accent); }
+  .food-chip .dot { width: 8px; height: 8px; }
+  .hint { font-size: 13px; color: var(--cb-muted); margin-top: 6px; line-height: 1.35; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
+  .kv dt { color: var(--cb-muted); }
+  .kv dd { margin: 0; font-weight: 600; }
+  .stack { display: grid; gap: 12px; }
+  .switch { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+  .switch input { width: 22px; height: 22px; }
+`;
+
+class CarnetSheet extends HTMLElement {
+  static open(form) {
+    const el = document.createElement("carnet-bebe-sheet");
+    document.body.appendChild(el);
+    el.show(form);
+    return el;
+  }
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._onKey = (ev) => {
+      if (ev.key === "Escape") this.close();
+    };
+  }
+
+  show(form) {
+    this.form = form;
+    form.sheet = this;
+    this.shadowRoot.innerHTML = `
+      <style>${SHEET_CSS}</style>
+      <div class="wrapper">
+        <div class="backdrop" data-act="close"></div>
+        <div class="sheet" role="dialog" aria-modal="true">
+          <div class="head"><span class="grip"></span><h2></h2><button class="x" data-act="close" aria-label="Fermer">✕</button></div>
+          <div class="body"></div>
+          <div class="foot"></div>
+        </div>
+      </div>`;
+    const root = this.shadowRoot;
+    root.addEventListener("click", (ev) => this._click(ev));
+    root.addEventListener("input", (ev) => this._input(ev));
+    root.addEventListener("change", (ev) => this._input(ev, true));
+    document.addEventListener("keydown", this._onKey);
+    this.render();
+    requestAnimationFrame(() => requestAnimationFrame(() => root.querySelector(".wrapper").classList.add("open")));
+  }
+
+  render() {
+    const root = this.shadowRoot;
+    const body = root.querySelector(".body");
+    const scroll = body.scrollTop;
+    root.querySelector("h2").innerHTML = this.form.title();
+    body.innerHTML = this.form.body();
+    root.querySelector(".foot").innerHTML = this.form.footer();
+    root.querySelector(".foot").style.display = this.form.footer() ? "" : "none";
+    body.scrollTop = scroll;
+    if (this.form.afterRender) this.form.afterRender(root);
+  }
+
+  renderPart(name) {
+    const el = this.shadowRoot.querySelector(`[data-part="${name}"]`);
+    if (el && this.form.part) el.innerHTML = this.form.part(name);
+    else this.render();
+  }
+
+  async _click(ev) {
+    const el = ev.target.closest("[data-act]");
+    if (!el || !this.shadowRoot.contains(el)) return;
+    const act = el.dataset.act;
+    if (act === "close") {
+      this.close();
+      return;
+    }
+    if (act === "save") {
+      await this._run(() => this.form.save());
+      return;
+    }
+    if (act === "delete") {
+      await this._run(() => this.form.remove());
+      return;
+    }
+    const result = await this.form.handle(act, el, ev);
+    if (result === true) this.render();
+    else if (typeof result === "string") this.renderPart(result);
+  }
+
+  _input(ev, committed = false) {
+    const el = ev.target;
+    if (!el.dataset || !el.dataset.f) return;
+    const value = el.type === "checkbox" ? el.checked : el.value;
+    const result = this.form.input(el.dataset.f, value, el, committed);
+    if (result === true) this.render();
+    else if (typeof result === "string") this.renderPart(result);
+  }
+
+  async _run(fn) {
+    if (this._busy) return;
+    this._busy = true;
+    const buttons = this.shadowRoot.querySelectorAll(".foot .btn");
+    buttons.forEach((b) => (b.disabled = true));
+    try {
+      const done = await fn();
+      if (done !== false) this.close();
+    } catch (err) {
+      toast(`Erreur : ${err.message || err}`);
+      console.error(err);
+    } finally {
+      this._busy = false;
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  close() {
+    document.removeEventListener("keydown", this._onKey);
+    const wrapper = this.shadowRoot.querySelector(".wrapper");
+    if (!wrapper) {
+      this.remove();
+      return;
+    }
+    wrapper.classList.remove("open");
+    setTimeout(() => this.remove(), 230);
+    if (this.form?.onClose) this.form.onClose();
+  }
+}
+
+if (!customElements.get("carnet-bebe-sheet")) customElements.define("carnet-bebe-sheet", CarnetSheet);
+
+/* Message bref en bas de l'écran, avec une action facultative (« Annuler »). */
+let toastHost;
+function toast(message, action) {
+  if (!toastHost || !toastHost.isConnected) {
+    toastHost = document.createElement("div");
+    toastHost.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:1100;pointer-events:none;";
+    toastHost.attachShadow({ mode: "open" }).innerHTML = `<style>
+      .t { margin: 0 auto calc(84px + env(safe-area-inset-bottom)); width: fit-content; max-width: calc(100vw - 32px);
+        display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 14px;
+        background: #1f2937; color: #fff; font: 15px/1.3 -apple-system, system-ui, Roboto, sans-serif;
+        box-shadow: 0 6px 24px rgba(0,0,0,.3); pointer-events: auto; animation: in .2s ease; }
+      button { font: inherit; font-weight: 700; color: #93c5fd; background: none; border: 0; padding: 4px; cursor: pointer; }
+      @keyframes in { from { transform: translateY(20px); opacity: 0; } }
+    </style><div class="slot"></div>`;
+    document.body.appendChild(toastHost);
+  }
+  const slot = toastHost.shadowRoot.querySelector(".slot");
+  slot.innerHTML = `<div class="t"><span>${esc(message)}</span>${action ? `<button>${esc(action.label)}</button>` : ""}</div>`;
+  if (action) {
+    slot.querySelector("button").onclick = () => {
+      slot.innerHTML = "";
+      action.run();
+    };
+  }
+  clearTimeout(toastHost._timer);
+  toastHost._timer = setTimeout(() => (slot.innerHTML = ""), action ? 6000 : 3000);
+}
+
+/* Champs réutilisés par les formulaires. */
+const ui = {
+  time(value, label = "Heure", field = "ts") {
+    return `<div class="field"><label>${label}</label>
+      <input type="datetime-local" data-f="${field}" value="${esc(toLocalInput(value))}">
+      <div class="chips" style="margin-top:8px">
+        <button class="chip" data-act="shift" data-field="${field}" data-v="0">Maintenant</button>
+        <button class="chip" data-act="shift" data-field="${field}" data-v="-15">−15 min</button>
+        <button class="chip" data-act="shift" data-field="${field}" data-v="-30">−30 min</button>
+        <button class="chip" data-act="shift" data-field="${field}" data-v="-60">−1 h</button>
+      </div></div>`;
+  },
+  stepper(field, value, unit, step = 10) {
+    return `<div class="stepper">
+      <button data-act="step" data-field="${field}" data-v="${-step}" aria-label="moins">−</button>
+      <input type="number" inputmode="numeric" data-f="${field}" value="${value ?? ""}">
+      <span class="unit">${unit}</span>
+      <button data-act="step" data-field="${field}" data-v="${step}" aria-label="plus">+</button></div>`;
+  },
+  chips(field, options, selected, { multi = false, color } = {}) {
+    return `<div class="chips">${Object.entries(options)
+      .map(([key, label]) => {
+        const on = multi ? (selected || []).includes(key) : selected === key;
+        return `<button class="chip ${on ? "on" : ""}" ${color ? `style="--chip-color:${color}"` : ""}
+          data-act="${multi ? "toggle" : "pick"}" data-field="${field}" data-v="${esc(key)}">${esc(label)}</button>`;
+      })
+      .join("")}</div>`;
+  },
+  note(value, label = "Note") {
+    return `<div class="field"><label>${label}</label><textarea data-f="note" placeholder="Facultatif">${esc(value || "")}</textarea></div>`;
+  },
+  foot(isEdit, label = "Enregistrer") {
+    return `${isEdit ? `<button class="btn danger" data-act="delete">Supprimer</button>` : ""}
+      <button class="btn primary" data-act="save">${label}</button>`;
+  },
+};
+
+function num(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const n = parseFloat(String(value).replace(",", "."));
+  return Number.isFinite(n) ? n : null;
+}
+
+/* ===== charts.js ===== */
+/* Graphiques SVG (sans bibliothèque). */
+
+const CHART_TEXT = "fill:var(--cb-muted);font-size:10px;font-family:inherit";
+
+/* Barres empilées par jour : bu (plein), reste (clair), à compléter (gris). */
+function bottleBars(series, { height = 190 } = {}) {
+  const n = series.length;
+  const W = 340;
+  const H = height;
+  const top = 18;
+  const bottom = 22;
+  const left = 6;
+  const right = 6;
+  const max = Math.max(200, ...series.map((r) => r.consumed + (r.leftover || 0)));
+  const scale = (v) => ((H - top - bottom) * v) / max;
+  const bw = (W - left - right) / n;
+  const gap = Math.min(6, bw * 0.25);
+  const past = series.slice(0, -1).filter((r) => r.bottles);
+  const avg = past.length ? past.reduce((a, r) => a + r.consumed, 0) / past.length : null;
+  let bars = "";
+  series.forEach((r, i) => {
+    const x = left + i * bw + gap / 2;
+    const w = bw - gap;
+    const base = H - bottom;
+    const c = scale(r.consumed);
+    const leftover = scale(r.leftover || 0);
+    const d = new Date(`${r.date}T12:00:00`);
+    const isToday = i === n - 1;
+    bars += `<rect x="${x}" y="${base - c - leftover}" width="${w}" height="${leftover}" rx="3" fill="${tint(TYPES.biberon.color, 28)}"/>`;
+    bars += `<rect x="${x}" y="${base - c}" width="${w}" height="${c}" rx="3" fill="${TYPES.biberon.color}" ${isToday ? 'fill-opacity=".65"' : ""}/>`;
+    if (n <= 14 && r.consumed) {
+      bars += `<text x="${x + w / 2}" y="${base - c - leftover - 4}" text-anchor="middle" style="${CHART_TEXT};font-weight:600">${r.consumed}</text>`;
+    }
+    const every = n > 14 ? 5 : 1;
+    if ((n - 1 - i) % every === 0) {
+      const label = n > 14 ? `${d.getDate()}` : d.toLocaleDateString("fr-FR", { weekday: "narrow" }) + d.getDate();
+      bars += `<text x="${x + w / 2}" y="${H - 6}" text-anchor="middle" style="${CHART_TEXT}${isToday ? ";font-weight:700" : ""}">${label}</text>`;
+    }
+  });
+  const avgLine =
+    avg !== null
+      ? `<line x1="${left}" x2="${W - right}" y1="${H - bottom - scale(avg)}" y2="${H - bottom - scale(avg)}" stroke="var(--cb-text)" stroke-opacity=".45" stroke-dasharray="4 4"/>`
+      : "";
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Lait bu par jour">${bars}${avgLine}</svg>`;
+}
+
+/* Rythme : une ligne par jour, de minuit à minuit. */
+function rhythmChart(entries, days = 7) {
+  const W = 340;
+  const rowH = 26;
+  const left = 34;
+  const right = 6;
+  const top = 16;
+  const H = top + days * rowH + 4;
+  const today = startOfDay(new Date());
+  const x = (date, day) => left + ((date - day) / DAY) * (W - left - right);
+  let out = "";
+  for (let h = 0; h <= 24; h += 6) {
+    const xx = left + (h / 24) * (W - left - right);
+    out += `<line x1="${xx}" x2="${xx}" y1="${top - 4}" y2="${H}" stroke="var(--cb-line)"/>`;
+    out += `<text x="${xx}" y="${top - 6}" text-anchor="middle" style="${CHART_TEXT}">${h}h</text>`;
+  }
+  for (let i = 0; i < days; i++) {
+    const day = new Date(today.getTime() - i * DAY);
+    const next = new Date(day.getTime() + DAY);
+    const y = top + i * rowH + rowH / 2;
+    out += `<text x="0" y="${y + 3}" style="${CHART_TEXT}">${day.toLocaleDateString("fr-FR", { weekday: "short" }).replace(".", "")}</text>`;
+    for (const e of entries) {
+      const t = new Date(e.ts);
+      if (e.type === "sommeil") {
+        const end = e.end ? new Date(e.end) : new Date();
+        const a = Math.max(t, day);
+        const b = Math.min(end, next);
+        if (b > a) {
+          out += `<rect x="${x(a, day)}" y="${y - 9}" width="${Math.max(2, x(b, day) - x(a, day))}" height="18" rx="4" fill="${tint(TYPES.sommeil.color, 30)}"/>`;
+        }
+        continue;
+      }
+      if (t < day || t >= next) continue;
+      if (e.type === "biberon") {
+        const r = 3 + Math.min(6, ((e.consumed ?? e.prepared ?? 120) / 240) * 5);
+        out += `<circle cx="${x(t, day)}" cy="${y}" r="${r}" fill="${TYPES.biberon.color}" ${e.consumed === null ? 'fill-opacity=".35"' : ""}/>`;
+      } else if (e.type === "repas") {
+        out += `<rect x="${x(t, day) - 3.5}" y="${y - 3.5}" width="7" height="7" transform="rotate(45 ${x(t, day)} ${y})" fill="${TYPES.repas.color}"/>`;
+      } else if (e.type === "reaction") {
+        out += `<text x="${x(t, day)}" y="${y + 4}" text-anchor="middle" style="font-size:11px">⚠️</text>`;
+      }
+    }
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Rythme des 7 derniers jours">${out}</svg>`;
+}
+
+/* Bande de la journée en cours (0 h → 24 h). */
+function dayStrip(entries) {
+  const W = 340;
+  const H = 34;
+  const day = startOfDay(new Date());
+  const x = (t) => (Math.min(Math.max(t - day, 0), DAY) / DAY) * W;
+  let out = `<rect x="0" y="12" width="${W}" height="10" rx="5" fill="var(--cb-chip)"/>`;
+  out += `<rect x="0" y="12" width="${x(Date.now())}" height="10" rx="5" fill="${tint("#94a3b8", 30)}"/>`;
+  for (const e of entries) {
+    const t = new Date(e.ts).getTime();
+    if (e.type === "sommeil") {
+      const end = e.end ? new Date(e.end).getTime() : Date.now();
+      if (end < day.getTime()) continue;
+      out += `<rect x="${x(t)}" y="12" width="${Math.max(3, x(end) - x(t))}" height="10" rx="5" fill="${TYPES.sommeil.color}" fill-opacity=".55"/>`;
+      continue;
+    }
+    if (t < day.getTime()) continue;
+    const meta = TYPES[e.type];
+    out += `<circle cx="${x(t)}" cy="17" r="${e.type === "biberon" ? 7 : 5}" fill="${meta.color}" stroke="var(--cb-card)" stroke-width="2"/>`;
+  }
+  for (const h of [6, 12, 18]) out += `<text x="${(h / 24) * W}" y="${H}" text-anchor="middle" style="${CHART_TEXT}">${h}h</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Journée">${out}</svg>`;
+}
+
+/* Courbe de croissance avec les bandes OMS. */
+function growthChart(curves, points, measure, ageMonths) {
+  const W = 340;
+  const H = 230;
+  const L = 34;
+  const R = 8;
+  const T = 10;
+  const B = 24;
+  const lastPoint = points.length ? points[points.length - 1].months : 0;
+  const xmax = Math.min(24, Math.max(6, Math.ceil(Math.max(ageMonths, lastPoint) + 2)));
+  const ref = curves[measure].filter((p) => p.m <= xmax);
+  const values = points.map((p) => p[measure]);
+  const lo = Math.min(...ref.map((p) => p.p3), ...values);
+  const hi = Math.max(...ref.map((p) => p.p97), ...values);
+  const raw = (hi - lo) / 4;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const ystep = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((k) => k >= raw);
+  const ymin = Math.floor(lo / ystep) * ystep;
+  const ymax = Math.ceil(hi / ystep) * ystep;
+  const X = (m) => L + (m / xmax) * (W - L - R);
+  const Y = (v) => T + (1 - (v - ymin) / (ymax - ymin)) * (H - T - B);
+  const band = (lo, hi) =>
+    ref.map((p, i) => `${i ? "L" : "M"}${X(p.m).toFixed(1)},${Y(p[hi]).toFixed(1)}`).join("") +
+    ref
+      .slice()
+      .reverse()
+      .map((p) => `L${X(p.m).toFixed(1)},${Y(p[lo]).toFixed(1)}`)
+      .join("") +
+    "Z";
+  const line = (key) => ref.map((p, i) => `${i ? "L" : "M"}${X(p.m).toFixed(1)},${Y(p[key]).toFixed(1)}`).join("");
+  const color = TYPES.mesure.color;
+  let out = "";
+  for (let v = ymin; v <= ymax + 1e-9; v += ystep) {
+    out += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--cb-line)"/>`;
+    out += `<text x="${L - 4}" y="${Y(v) + 3}" text-anchor="end" style="${CHART_TEXT}">${fmt.num(v, 1)}</text>`;
+  }
+  const xstep = xmax > 12 ? 3 : xmax > 8 ? 2 : 1;
+  for (let m = 0; m <= xmax; m += xstep) {
+    out += `<text x="${X(m)}" y="${H - 8}" text-anchor="middle" style="${CHART_TEXT}">${m}</text>`;
+  }
+  out += `<text x="${W - R}" y="${H - 8}" text-anchor="end" style="${CHART_TEXT}">mois</text>`;
+  out += `<path d="${band("p3", "p97")}" fill="${tint(color, 10)}"/>`;
+  out += `<path d="${band("p15", "p85")}" fill="${tint(color, 16)}"/>`;
+  out += `<path d="${line("p50")}" fill="none" stroke="${color}" stroke-opacity=".5" stroke-dasharray="4 3"/>`;
+  out += `<line x1="${X(ageMonths)}" x2="${X(ageMonths)}" y1="${T}" y2="${H - B}" stroke="var(--cb-text)" stroke-opacity=".25"/>`;
+  if (points.length) {
+    out += `<path d="${points.map((p, i) => `${i ? "L" : "M"}${X(p.months).toFixed(1)},${Y(p[measure]).toFixed(1)}`).join("")}" fill="none" stroke="${color}" stroke-width="2.5"/>`;
+    out += points.map((p) => `<circle cx="${X(p.months)}" cy="${Y(p[measure])}" r="4.5" fill="${color}" stroke="var(--cb-card)" stroke-width="2"/>`).join("");
+  }
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Courbe de croissance">${out}</svg>
+    <div class="tiny muted" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px">
+      <span><span class="dot" style="background:${tint(color, 16)}"></span> P15–P85</span>
+      <span><span class="dot" style="background:${tint(color, 10)}"></span> P3–P97</span>
+      <span>– – médiane OMS</span></div>`;
+}
+
+/* ===== forms.js ===== */
+/* Formulaires de saisie. */
+
+class BaseForm {
+  constructor(ctx, entry = null, defaults = {}) {
+    this.ctx = ctx;
+    this.entry = entry;
+    this.isEdit = Boolean(entry && entry.id);
+    this.s = { ts: new Date().toISOString(), note: "", ...defaults, ...(entry || {}) };
+  }
+
+  get data() {
+    return this.ctx.client.data;
+  }
+
+  get settings() {
+    return this.data.settings;
+  }
+
+  emoji() {
+    return TYPES[this.type]?.emoji || "";
+  }
+
+  title() {
+    const t = TYPES[this.type];
+    return `<span>${t.emoji}</span>${this.isEdit ? "Modifier · " : ""}${t.label}`;
+  }
+
+  footer() {
+    return ui.foot(this.isEdit);
+  }
+
+  handle(act, el) {
+    const field = el.dataset.field;
+    const v = el.dataset.v;
+    if (act === "shift") {
+      const minutes = Number(v);
+      this.s[field] = new Date(minutes === 0 ? Date.now() : new Date(this.s[field] || Date.now()).getTime() + minutes * MIN).toISOString();
+      if (minutes === 0) this.s[field] = new Date().toISOString();
+      return true;
+    }
+    if (act === "step") {
+      const current = num(this.s[field]) ?? 0;
+      this.s[field] = Math.max(0, Math.round((current + Number(v)) * 10) / 10);
+      this.changed?.(field);
+      return true;
+    }
+    if (act === "pick") {
+      this.s[field] = this.s[field] === v && this.unpickable?.includes(field) ? null : v;
+      this.changed?.(field);
+      return true;
+    }
+    if (act === "toggle") {
+      const list = new Set(this.s[field] || []);
+      list.has(v) ? list.delete(v) : list.add(v);
+      this.s[field] = [...list];
+      this.changed?.(field);
+      return true;
+    }
+    return this.act ? this.act(act, el) : false;
+  }
+
+  input(field, value, el, committed) {
+    if (el.type === "datetime-local") {
+      if (value) this.s[field] = fromLocalInput(value);
+      return committed && this.rerenderOnTime ? true : false;
+    }
+    if (el.type === "number") {
+      this.s[field] = value === "" ? null : num(value);
+      this.changed?.(field);
+      return committed && this.rerenderOnNumber ? true : false;
+    }
+    this.s[field] = value;
+    return this.onInput ? this.onInput(field, value, committed) : false;
+  }
+
+  payload() {
+    return {};
+  }
+
+  async save() {
+    const body = { ...this.payload(), ts: this.s.ts, note: (this.s.note || "").trim() || null };
+    if (this.isEdit) body.id = this.entry.id;
+    else body.type = this.type;
+    const saved = await this.ctx.client.saveEntry(body);
+    toast(this.isEdit ? "Modifié" : `${TYPES[this.type].emoji} ${TYPES[this.type].label} noté`);
+    this.afterSave?.(saved);
+    return true;
+  }
+
+  async remove() {
+    if (!confirm("Supprimer cette entrée ?")) return false;
+    const copy = { ...this.entry };
+    await this.ctx.client.deleteEntry(this.entry.id);
+    toast("Entrée supprimée", {
+      label: "Annuler",
+      run: () => {
+        const { id, by, by_name, created, updated, updated_by, notified, ...rest } = copy;
+        this.ctx.client.saveEntry(rest);
+      },
+    });
+    return true;
+  }
+}
+
+/* 🍼 Biberon */
+class BottleForm extends BaseForm {
+  type = "biberon";
+  constructor(ctx, entry, defaults = {}) {
+    const st = ctx.client.data.settings;
+    super(ctx, entry, {
+      prepared: st.bottle_ml,
+      consumed: entry ? entry.consumed : st.bottle_ml,
+      milk: (st.milks || [])[0] || null,
+      place: (st.places || [])[0] || null,
+      ...defaults,
+    });
+    this.later = this.s.consumed === null || this.s.consumed === undefined;
+    this.unpickable = ["milk", "place"];
+  }
+
+  changed(field) {
+    if (field === "prepared" && !this.later && this.s.consumed > this.s.prepared) this.s.consumed = this.s.prepared;
+  }
+
+  body() {
+    const s = this.s;
+    const presets = Object.fromEntries((this.settings.bottle_presets || []).map((p) => [String(p), `${p}`]));
+    const prepared = num(s.prepared) || 0;
+    const consumed = num(s.consumed);
+    const left = !this.later && consumed !== null ? prepared - consumed : null;
+    const opt = (list) => Object.fromEntries((list || []).map((x) => [x, x]));
+    return `
+      ${ui.time(s.ts)}
+      <div class="field"><label>Préparé</label>
+        ${ui.stepper("prepared", s.prepared, "ml", 10)}
+        <div style="margin-top:8px">${ui.chips("prepared_preset", presets, String(prepared), { color: TYPES.biberon.color })}</div>
+      </div>
+      <div class="field"><label>Bu</label>
+        <div class="chips" style="margin-bottom:10px">
+          <button class="chip ${!this.later && consumed === prepared ? "on" : ""}" style="--chip-color:${TYPES.biberon.color}" data-act="drunk" data-v="all">Tout</button>
+          <button class="chip ${!this.later && left === 30 ? "on" : ""}" style="--chip-color:${TYPES.biberon.color}" data-act="drunk" data-v="l30">Reste 30</button>
+          <button class="chip ${!this.later && consumed === Math.round(prepared / 2) ? "on" : ""}" style="--chip-color:${TYPES.biberon.color}" data-act="drunk" data-v="half">La moitié</button>
+          <button class="chip ${this.later ? "on" : ""}" style="--chip-color:#64748b" data-act="drunk" data-v="later">Plus tard</button>
+        </div>
+        ${
+          this.later
+            ? `<div class="hint">Le biberon restera « à compléter » : il suffira d'appuyer sur la quantité bue depuis l'accueil${
+                this.data.features.notify ? " ou de répondre à la notification" : ""
+              }.</div>`
+            : `${ui.stepper("consumed", s.consumed, "ml", 5)}
+               <div class="hint">${left !== null && left > 0 ? `Il reste ${left} ml.` : left !== null && left < 0 ? "⚠️ Plus que préparé ?" : "Biberon fini."}</div>`
+        }
+      </div>
+      ${(this.settings.milks || []).length > 1 ? `<div class="field"><label>Lait</label>${ui.chips("milk", opt(this.settings.milks), s.milk)}</div>` : ""}
+      ${(this.settings.places || []).length > 1 ? `<div class="field"><label>Lieu</label>${ui.chips("place", opt(this.settings.places), s.place)}</div>` : ""}
+      ${ui.note(s.note)}`;
+  }
+
+  act(act, el) {
+    const v = el.dataset.v;
+    const prepared = num(this.s.prepared) || 0;
+    if (act === "drunk") {
+      this.later = v === "later";
+      if (v === "all") this.s.consumed = prepared;
+      if (v === "l30") this.s.consumed = Math.max(prepared - 30, 0);
+      if (v === "half") this.s.consumed = Math.round(prepared / 2);
+      return true;
+    }
+    return false;
+  }
+
+  handle(act, el) {
+    if (act === "pick" && el.dataset.field === "prepared_preset") {
+      const wasAll = !this.later && this.s.consumed === this.s.prepared;
+      this.s.prepared = Number(el.dataset.v);
+      if (wasAll) this.s.consumed = this.s.prepared;
+      return true;
+    }
+    return super.handle(act, el);
+  }
+
+  payload() {
+    const prepared = num(this.s.prepared);
+    if (!prepared && prepared !== 0) throw new Error("quantité préparée manquante");
+    return {
+      prepared: Math.round(prepared),
+      consumed: this.later ? null : Math.round(num(this.s.consumed) ?? prepared),
+      milk: this.s.milk || null,
+      place: this.s.place || null,
+    };
+  }
+}
+
+/* Sélecteur d'aliments partagé (repas, réaction). */
+class FoodPicker {
+  constructor(form, { selected, onToggle, compact = false }) {
+    this.form = form;
+    this.selected = selected;
+    this.onToggle = onToggle;
+    this.compact = compact;
+    this.search = "";
+    this.open = new Set();
+  }
+
+  get data() {
+    return this.form.data;
+  }
+
+  chip(food) {
+    const stat = this.data.summary.foods[food.id] || { status: "jamais" };
+    const on = this.selected().includes(food.id);
+    const color = STATUS[stat.status]?.color || "#9ca3af";
+    return `<button class="chip food-chip ${on ? "on" : ""}" data-act="food" data-v="${esc(food.id)}">
+      <span>${esc(food.emoji)}</span>${esc(food.name)}${on ? "" : `<span class="dot" style="background:${color}"></span>`}</button>`;
+  }
+
+  recent() {
+    const seen = [];
+    const meals = this.data.entries.filter((e) => e.type === "repas");
+    for (const meal of meals) {
+      for (const item of meal.items || []) {
+        if (!seen.includes(item.food) && this.data.catalog[item.food]) seen.push(item.food);
+      }
+      if (seen.length >= 12) break;
+    }
+    return seen;
+  }
+
+  ideas() {
+    return this.data.foodList
+      .filter((f) => ["legume", "fruit"].includes(f.cat) && !f.allergens.length)
+      .filter((f) => (this.data.summary.foods[f.id]?.status || "jamais") === "jamais")
+      .slice(0, 10)
+      .map((f) => f.id);
+  }
+
+  html() {
+    return `<div class="field"><label>Ajouter un aliment</label>
+      <input type="text" data-f="food_search" placeholder="Rechercher (carotte, œuf, arachide…)" value="${esc(this.search)}" autocomplete="off">
+      <div data-part="picker" style="margin-top:12px">${this.results()}</div></div>`;
+  }
+
+  results() {
+    const data = this.data;
+    const q = fold(this.search.trim());
+    if (q) {
+      const hits = data.foodList.filter((f) => fold(f.name).includes(q) || fold(f.name_en || "").includes(q)).slice(0, 40);
+      const exact = hits.some((f) => fold(f.name) === q);
+      return `<div class="chips">${hits.map((f) => this.chip(f)).join("")}</div>
+        ${exact ? "" : `<button class="chip outline" style="margin-top:10px" data-act="food-new">+ Créer « ${esc(this.search.trim())} »</button>`}`;
+    }
+    const block = (title, ids) =>
+      ids.length
+        ? `<div class="label" style="margin-top:4px">${title}</div><div class="chips" style="margin-bottom:14px">${ids
+            .map((id) => this.chip(data.catalog[id]))
+            .join("")}</div>`
+        : "";
+    const cats = Object.entries(data.categories)
+      .map(([key, cat]) => {
+        const foods = data.foodList.filter((f) => f.cat === key);
+        if (!foods.length) return "";
+        const tried = foods.filter((f) => data.summary.foods[f.id]?.exposures).length;
+        const isOpen = this.open.has(key);
+        return `<div class="cat"><button class="cat-head" data-act="cat" data-v="${key}">
+            <span>${cat.emoji}</span>${esc(cat.name)}<span class="n">${tried}/${foods.length} ${isOpen ? "▾" : "▸"}</span></button>
+          ${isOpen ? `<div class="cat-body chips">${foods.map((f) => this.chip(f)).join("")}</div>` : ""}</div>`;
+      })
+      .join("");
+    return `${block("Récents", this.recent())}${this.compact ? "" : block("Idées · jamais goûtés", this.ideas())}${cats}`;
+  }
+
+  handle(act, el) {
+    if (act === "food") {
+      this.onToggle(el.dataset.v);
+      return true;
+    }
+    if (act === "cat") {
+      const key = el.dataset.v;
+      this.open.has(key) ? this.open.delete(key) : this.open.add(key);
+      return "picker";
+    }
+    if (act === "food-new") {
+      const name = this.search.trim();
+      CarnetSheet.open(
+        new FoodForm(this.form.ctx, null, { name }, async (food) => {
+          this.search = "";
+          this.onToggle(food.id);
+          this.form.sheet?.render();
+        }),
+      );
+      return false;
+    }
+    return null;
+  }
+}
+
+/* 🥄 Repas */
+class MealForm extends BaseForm {
+  type = "repas";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { items: [], place: null, ...defaults });
+    this.s.items = (this.s.items || []).map((i) => ({ ...i }));
+    this.unpickable = ["place"];
+    this.picker = new FoodPicker(this, {
+      selected: () => this.s.items.map((i) => i.food),
+      onToggle: (id) => {
+        const idx = this.s.items.findIndex((i) => i.food === id);
+        if (idx >= 0) this.s.items.splice(idx, 1);
+        else this.s.items.push({ food: id, qty: 1, unit: "cuilleres", accept: null });
+        this.picker.search = "";
+      },
+    });
+  }
+
+  isNew(id) {
+    const stat = this.data.summary.foods[id];
+    if (!stat || !stat.first) return true;
+    if (this.isEdit) return stat.first === this.entry.ts;
+    return false;
+  }
+
+  warnings() {
+    const data = this.data;
+    const out = [];
+    const ids = this.s.items.map((i) => i.food);
+    const news = ids.filter((id) => this.isNew(id));
+    const bad = ids.filter((id) => ["reaction", "eviter"].includes(data.summary.foods[id]?.status));
+    for (const id of bad) {
+      const st = data.summary.foods[id].status;
+      out.push(`<div class="alert red">⚠️ <b>${esc(foodName(data, id))}</b> : ${st === "eviter" ? "marqué « à éviter »" : "une réaction a déjà été notée"}.</div>`);
+    }
+    if (news.length > 1) {
+      out.push(`<div class="alert">🔍 <b>${news.length} nouveaux aliments</b> dans le même repas (${news
+        .map((id) => esc(foodName(data, id)))
+        .join(", ")}) : en cas de réaction, impossible de savoir lequel.</div>`);
+    }
+    const obs = data.summary.observation;
+    const others = (obs.foods || []).filter((id) => !ids.includes(id));
+    if (news.length && others.length && !this.isEdit) {
+      out.push(`<div class="alert">🔍 <b>${others.map((id) => esc(foodName(data, id))).join(", ")}</b> encore en observation jusqu'à ${fmt.weekday(
+        obs.until,
+      )}. Introduire un autre nouvel aliment maintenant brouille les pistes.</div>`);
+    }
+    for (const id of news) {
+      const allergens = data.catalog[id]?.allergens || [];
+      if (allergens.length) {
+        out.push(`<div class="alert blue">🧪 <b>${esc(foodName(data, id))}</b> contient un allergène majeur (${allergens
+          .map((a) => esc(data.allergens[a]?.name || a))
+          .join(", ")}). Le carnet le suivra ${this.settings.observation_days} jours.</div>`);
+      }
+    }
+    return out.join("");
+  }
+
+  body() {
+    const data = this.data;
+    const items = this.s.items
+      .map((item, idx) => {
+        const food = data.catalog[item.food] || { name: item.food, emoji: "🍽️" };
+        const stat = data.summary.foods[item.food] || { status: "jamais", exposures: 0 };
+        const st = STATUS[stat.status];
+        const fresh = this.isNew(item.food);
+        return `<div class="sel-item">
+          <div class="top"><span style="font-size:22px">${esc(food.emoji)}</span>
+            <span class="name">${esc(food.name)}</span>
+            ${fresh ? `<span class="badge" style="--b-bg:${tint("#f59e0b", 22)}">★ Nouveau</span>` : `<span class="badge" style="--b-bg:${tint(st.color, 20)}">${st.short} · ${stat.exposures}×</span>`}
+            <button class="mini" data-act="rm" data-v="${idx}" aria-label="Retirer">✕</button></div>
+          <div class="ctrl">
+            <button class="mini" data-act="qty" data-v="${idx}" data-d="-1">−</button>
+            <span class="qty">${item.qty ?? "–"}</span>
+            <button class="mini" data-act="qty" data-v="${idx}" data-d="1">+</button>
+            ${Object.entries(UNITS)
+              .map(([k, label]) => `<button class="mini ${item.unit === k ? "on" : ""}" data-act="unit" data-v="${idx}" data-u="${k}">${label}</button>`)
+              .join("")}
+            <span class="grow"></span>
+            ${Object.entries(ACCEPT)
+              .map(([k, a]) => `<button class="mini ${item.accept === k ? "on" : ""}" title="${a.label}" data-act="accept" data-v="${idx}" data-a="${k}">${a.emoji}</button>`)
+              .join("")}
+          </div></div>`;
+      })
+      .join("");
+    const opt = Object.fromEntries((this.settings.places || []).map((x) => [x, x]));
+    return `
+      ${ui.time(this.s.ts)}
+      ${items ? `<div class="label">Au menu</div><div class="sel">${items}</div>` : `<div class="alert blue" style="margin-bottom:14px">Choisissez un ou plusieurs aliments ci-dessous.</div>`}
+      <div class="stack" style="margin-bottom:14px">${this.warnings()}</div>
+      ${this.picker.html()}
+      ${(this.settings.places || []).length > 1 ? `<div class="field"><label>Lieu</label>${ui.chips("place", opt, this.s.place)}</div>` : ""}
+      ${ui.note(this.s.note)}`;
+  }
+
+  part(name) {
+    return name === "picker" ? this.picker.results() : "";
+  }
+
+  act(act, el) {
+    const picked = this.picker.handle(act, el);
+    if (picked !== null) return picked;
+    const idx = Number(el.dataset.v);
+    const item = this.s.items[idx];
+    if (act === "rm") this.s.items.splice(idx, 1);
+    if (act === "qty") {
+      const step = item.unit === "g" || item.unit === "ml" ? 10 : item.unit === "pot" ? 0.5 : 1;
+      item.qty = Math.max(0, Math.round(((item.qty || 0) + Number(el.dataset.d) * step) * 10) / 10);
+    }
+    if (act === "unit") {
+      item.unit = el.dataset.u;
+      item.qty = { g: 20, ml: 20, pot: 1 }[item.unit] || 1;
+    }
+    if (act === "accept") item.accept = item.accept === el.dataset.a ? null : el.dataset.a;
+    return true;
+  }
+
+  onInput(field, value) {
+    if (field === "food_search") {
+      this.picker.search = value;
+      return "picker";
+    }
+    return false;
+  }
+
+  payload() {
+    if (!this.s.items.length) throw new Error("choisissez au moins un aliment");
+    return {
+      items: this.s.items.map((i) => ({ food: i.food, qty: i.qty, unit: i.unit, accept: i.accept })),
+      place: this.s.place || null,
+    };
+  }
+}
+
+/* ⚠️ Réaction */
+class ReactionForm extends BaseForm {
+  type = "reaction";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { foods: [], symptoms: [], severity: null, onset: null, treatment: "", ...defaults });
+    this.unpickable = ["severity"];
+    this.onsetEdited = this.isEdit;
+    this.showPicker = false;
+    if (!this.isEdit && !this.s.foods.length) {
+      this.s.foods = this.suspects()
+        .filter((s) => s.fresh)
+        .map((s) => s.id);
+    }
+    this.autoOnset();
+    this.picker = new FoodPicker(this, {
+      compact: true,
+      selected: () => this.s.foods,
+      onToggle: (id) => {
+        const set = new Set(this.s.foods);
+        set.has(id) ? set.delete(id) : set.add(id);
+        this.s.foods = [...set];
+        this.picker.search = "";
+        this.autoOnset();
+      },
+    });
+  }
+
+  suspects() {
+    const at = new Date(this.s.ts).getTime();
+    const out = new Map();
+    for (const meal of this.data.entries) {
+      if (meal.type !== "repas") continue;
+      const t = new Date(meal.ts).getTime();
+      if (t > at || at - t > 48 * HOUR) continue;
+      for (const item of meal.items || []) {
+        if (out.has(item.food)) continue;
+        const stat = this.data.summary.foods[item.food];
+        const fresh = stat?.first && at - new Date(stat.first).getTime() <= 72 * HOUR;
+        out.set(item.food, { id: item.food, when: meal.ts, fresh });
+      }
+    }
+    return [...out.values()];
+  }
+
+  autoOnset() {
+    if (this.onsetEdited) return;
+    const at = new Date(this.s.ts).getTime();
+    const meals = this.data.entries.filter(
+      (e) => e.type === "repas" && new Date(e.ts).getTime() <= at && (e.items || []).some((i) => this.s.foods.includes(i.food)),
+    );
+    const last = meals[0];
+    this.s.onset = last && at - new Date(last.ts).getTime() <= 48 * HOUR ? Math.round((at - new Date(last.ts).getTime()) / MIN) : null;
+  }
+
+  changed(field) {
+    if (field === "onset") this.onsetEdited = true;
+  }
+
+  input(field, value, el, committed) {
+    const r = super.input(field, value, el, committed);
+    if (field === "ts") {
+      this.autoOnset();
+      return committed ? true : r;
+    }
+    return r;
+  }
+
+  urgent() {
+    const urgent = this.data.choices.symptoms_urgent;
+    return this.s.severity === "severe" || (this.s.symptoms || []).some((s) => urgent.includes(s));
+  }
+
+  body() {
+    const data = this.data;
+    const suspects = this.suspects();
+    const chosen = this.s.foods;
+    const extra = chosen.filter((id) => !suspects.some((s) => s.id === id));
+    const suspectChips = suspects
+      .map((s) => {
+        const on = chosen.includes(s.id);
+        return `<button class="chip ${on ? "on" : ""}" style="--chip-color:${TYPES.reaction.color}" data-act="food" data-v="${esc(s.id)}">
+          ${esc(foodEmoji(data, s.id))} ${esc(foodName(data, s.id))}${s.fresh ? " ★" : ""}<span class="tiny" style="opacity:.75">${fmt.ago(s.when, new Date(this.s.ts).getTime())}</span></button>`;
+      })
+      .concat(
+        extra.map(
+          (id) => `<button class="chip on" style="--chip-color:${TYPES.reaction.color}" data-act="food" data-v="${esc(id)}">${esc(foodEmoji(data, id))} ${esc(foodName(data, id))}</button>`,
+        ),
+      )
+      .join("");
+    return `
+      ${this.urgent() ? `<div class="alert red" style="margin-bottom:16px"><b>Signes possibles de réaction grave</b> (gonflement, gêne respiratoire, malaise) : <b>appelez le 15</b> (ou le 112) sans attendre.</div>` : ""}
+      ${ui.time(this.s.ts)}
+      <div class="field"><label>Aliments suspectés</label>
+        ${suspects.length || extra.length ? `<div class="chips">${suspectChips}</div><div class="hint">Repas des 48 dernières heures. ★ = introduit depuis moins de 3 jours.</div>` : `<div class="hint">Aucun repas noté dans les 48 h précédentes.</div>`}
+        <button class="chip outline" style="margin-top:10px" data-act="more-foods">${this.showPicker ? "Masquer la liste" : "+ Autre aliment"}</button>
+      </div>
+      ${this.showPicker ? this.picker.html() : ""}
+      <div class="field"><label>Symptômes</label>${ui.chips("symptoms", SYMPTOMS, this.s.symptoms, { multi: true, color: TYPES.reaction.color })}</div>
+      <div class="field"><label>Gravité</label>${ui.chips("severity", SEVERITY, this.s.severity, { color: TYPES.reaction.color })}</div>
+      <div class="field"><label>Délai après le repas</label>
+        ${ui.stepper("onset", this.s.onset, "min", 5)}
+        <div class="hint">${this.s.onset !== null && this.s.onset !== undefined ? `Soit ${fmt.dur(this.s.onset)} après le repas.` : "Inconnu."}${this.onsetEdited ? "" : " Calculé depuis le dernier repas avec ces aliments."}</div></div>
+      <div class="field"><label>Traitement donné</label><input type="text" data-f="treatment" value="${esc(this.s.treatment || "")}" placeholder="Antihistaminique, rien…"></div>
+      ${ui.note(this.s.note, "Observations")}
+      <div class="hint">Une photo de la peau peut aider l'allergologue : prenez-la avec l'appareil photo du téléphone.</div>`;
+  }
+
+  part(name) {
+    return name === "picker" ? this.picker.results() : "";
+  }
+
+  act(act, el) {
+    if (act === "more-foods") {
+      this.showPicker = !this.showPicker;
+      return true;
+    }
+    const picked = this.picker.handle(act, el);
+    return picked === null ? false : picked;
+  }
+
+  onInput(field, value) {
+    if (field === "food_search") {
+      this.picker.search = value;
+      return "picker";
+    }
+    return false;
+  }
+
+  payload() {
+    return {
+      foods: this.s.foods,
+      symptoms: this.s.symptoms,
+      severity: this.s.severity || null,
+      onset: this.s.onset === null || this.s.onset === undefined ? null : Math.round(this.s.onset),
+      treatment: (this.s.treatment || "").trim() || null,
+    };
+  }
+}
+
+/* 💧 Couche */
+class DiaperForm extends BaseForm {
+  type = "couche";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { kind: "pipi", aspect: null, flags: [], ...defaults });
+    this.unpickable = ["aspect"];
+  }
+
+  body() {
+    const poo = this.s.kind !== "pipi";
+    return `
+      <div class="field"><label>Type</label>${ui.chips("kind", Object.fromEntries(Object.entries(DIAPER).map(([k, v]) => [k, `${DIAPER_EMOJI[k]} ${v}`])), this.s.kind, { color: TYPES.couche.color })}</div>
+      ${poo ? `<div class="field"><label>Selles</label>${ui.chips("aspect", STOOL, this.s.aspect, { color: "#a16207" })}</div>
+        <div class="field"><label>À signaler</label>${ui.chips("flags", STOOL_FLAGS, this.s.flags, { multi: true, color: TYPES.reaction.color })}
+        ${(this.s.flags || []).includes("sang") ? `<div class="alert red" style="margin-top:10px">Du sang dans les selles est à signaler au médecin, surtout pendant la diversification.</div>` : ""}</div>` : ""}
+      ${ui.time(this.s.ts)}
+      ${ui.note(this.s.note)}`;
+  }
+
+  payload() {
+    const poo = this.s.kind !== "pipi";
+    return { kind: this.s.kind, aspect: poo ? this.s.aspect : null, flags: poo ? this.s.flags || [] : [] };
+  }
+}
+
+/* 😴 Sommeil */
+class SleepForm extends BaseForm {
+  type = "sommeil";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { end: null, ...defaults });
+    this.running = !this.s.end;
+  }
+
+  body() {
+    return `
+      ${ui.time(this.s.ts, "Endormi à")}
+      <div class="field"><label>Réveil</label>
+        <div class="seg" style="margin-bottom:10px">
+          <button class="${this.running ? "on" : ""}" data-act="running" data-v="1">Dort encore</button>
+          <button class="${this.running ? "" : "on"}" data-act="running" data-v="0">Réveillé</button>
+        </div>
+        ${this.running ? "" : `<input type="datetime-local" data-f="end" value="${esc(toLocalInput(this.s.end || new Date()))}">`}
+        ${!this.running && this.s.end ? `<div class="hint">Durée : ${fmt.dur((new Date(this.s.end) - new Date(this.s.ts)) / MIN)}</div>` : ""}
+      </div>
+      ${ui.note(this.s.note)}`;
+  }
+
+  act(act, el) {
+    if (act === "running") {
+      this.running = el.dataset.v === "1";
+      if (!this.running && !this.s.end) this.s.end = new Date().toISOString();
+      return true;
+    }
+    return false;
+  }
+
+  payload() {
+    if (!this.running && new Date(this.s.end) < new Date(this.s.ts)) throw new Error("le réveil est avant l'endormissement");
+    return { end: this.running ? null : this.s.end };
+  }
+}
+
+/* 💊 Soin */
+class CareForm extends BaseForm {
+  type = "soin";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { kind: "vitamine_d", name: "", dose: "", ...defaults });
+  }
+
+  names() {
+    const set = new Set(this.settings.medicines || []);
+    for (const m of this.data.summary.care.medicines) set.add(m.name);
+    return [...set];
+  }
+
+  body() {
+    const med = this.s.kind === "medicament";
+    const names = this.names();
+    const known = this.data.summary.care.medicines.find((m) => fold(m.name) === fold(this.s.name || ""));
+    return `
+      <div class="field"><label>Type</label>${ui.chips("kind", CARE, this.s.kind, { color: TYPES.soin.color })}</div>
+      ${
+        this.s.kind !== "vitamine_d"
+          ? `<div class="field"><label>${med ? "Médicament" : "Nom"}</label>
+          <input type="text" data-f="name" value="${esc(this.s.name || "")}" placeholder="${med ? "Doliprane 2,4 %…" : ""}">
+          ${names.length && med ? `<div class="chips" style="margin-top:8px">${names.map((n) => `<button class="chip" data-act="name" data-v="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}
+          ${known && med ? `<div class="alert blue" style="margin-top:10px">Dernière prise : <b>${fmt.ago(known.last)}</b> (${fmt.time(known.last)})${known.dose ? `, ${esc(known.dose)}` : ""} · ${known.count_24h} prise(s) sur 24 h.</div>` : ""}
+        </div>
+        <div class="field"><label>Dose</label><input type="text" data-f="dose" value="${esc(this.s.dose || "")}" placeholder="Ex. 1 dose-poids 6 kg"></div>`
+          : ""
+      }
+      ${ui.time(this.s.ts)}
+      ${ui.note(this.s.note)}`;
+  }
+
+  act(act, el) {
+    if (act === "name") {
+      this.s.name = el.dataset.v;
+      const known = this.data.summary.care.medicines.find((m) => m.name === el.dataset.v);
+      if (known?.dose && !this.s.dose) this.s.dose = known.dose;
+      return true;
+    }
+    return false;
+  }
+
+  onInput(field, value, committed) {
+    return field === "name" && committed;
+  }
+
+  payload() {
+    if (this.s.kind === "medicament" && !(this.s.name || "").trim()) throw new Error("nom du médicament manquant");
+    return {
+      kind: this.s.kind,
+      name: this.s.kind === "vitamine_d" ? null : (this.s.name || "").trim() || null,
+      dose: this.s.kind === "vitamine_d" ? null : (this.s.dose || "").trim() || null,
+    };
+  }
+}
+
+/* 📏 Mesure */
+class MeasureForm extends BaseForm {
+  type = "mesure";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { weight: null, length: null, head: null, ...defaults });
+  }
+
+  last(key) {
+    const rows = this.data.summary.growth.filter((g) => g[key]);
+    return rows[rows.length - 1];
+  }
+
+  field(key, label, unit, step) {
+    const prev = this.last(key);
+    return `<div class="field"><label>${label}</label>
+      <div class="stepper"><input type="number" inputmode="decimal" step="${step}" data-f="${key}" value="${this.s[key] ?? ""}" placeholder="—"><span class="unit">${unit}</span></div>
+      ${prev ? `<div class="hint">Dernière mesure : ${fmt.num(prev[key], 3)} ${unit} le ${fmt.dateShort(prev.ts)} (P${fmt.num(prev[`${key}_p`], 0)} OMS)</div>` : ""}</div>`;
+  }
+
+  body() {
+    return `
+      ${this.field("weight", "Poids", "kg", "0.01")}
+      ${this.field("length", "Taille", "cm", "0.1")}
+      ${this.field("head", "Périmètre crânien", "cm", "0.1")}
+      ${ui.time(this.s.ts, "Date")}
+      ${ui.note(this.s.note)}`;
+  }
+
+  payload() {
+    const out = { weight: num(this.s.weight), length: num(this.s.length), head: num(this.s.head) };
+    if (out.weight === null && out.length === null && out.head === null) throw new Error("au moins une mesure");
+    if (out.weight !== null && out.weight > 40) out.weight = out.weight / 1000; // saisi en grammes
+    return out;
+  }
+}
+
+/* 🌡️ Température */
+class TempForm extends BaseForm {
+  type = "temperature";
+  rerenderOnNumber = true;
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { temp: 37.0, ...defaults });
+  }
+
+  body() {
+    const t = num(this.s.temp);
+    return `
+      <div class="field"><label>Température</label>
+        <div class="stepper">
+          <button data-act="step" data-field="temp" data-v="-0.1">−</button>
+          <input type="number" inputmode="decimal" step="0.1" data-f="temp" value="${t ?? ""}">
+          <span class="unit">°C</span>
+          <button data-act="step" data-field="temp" data-v="0.1">+</button></div>
+        ${t >= 38 ? `<div class="alert red" style="margin-top:10px">Fièvre (≥ 38 °C).${this.data.summary.age.months < 3 ? " Avant 3 mois, toute fièvre doit faire consulter rapidement." : ""}</div>` : ""}
+      </div>
+      ${ui.time(this.s.ts)}
+      ${ui.note(this.s.note)}`;
+  }
+
+  payload() {
+    const t = num(this.s.temp);
+    if (t === null) throw new Error("température manquante");
+    return { temp: Math.round(t * 10) / 10 };
+  }
+}
+
+/* 📝 Note */
+class NoteForm extends BaseForm {
+  type = "note";
+  constructor(ctx, entry, defaults = {}) {
+    super(ctx, entry, { milestone: false, ...defaults });
+  }
+
+  body() {
+    return `
+      <div class="field"><label>Note</label><textarea data-f="note" style="min-height:110px" placeholder="Ce qui s'est passé…">${esc(this.s.note || "")}</textarea></div>
+      <label class="switch"><input type="checkbox" data-f="milestone" ${this.s.milestone ? "checked" : ""}> ⭐ Grande première (dent, sourire, retournement…)</label>
+      ${ui.time(this.s.ts)}`;
+  }
+
+  async save() {
+    if (!(this.s.note || "").trim()) throw new Error("note vide");
+    return super.save();
+  }
+
+  payload() {
+    return { milestone: Boolean(this.s.milestone) };
+  }
+}
+
+/* Aliment personnel */
+class FoodForm {
+  constructor(ctx, food, defaults = {}, onSaved = null) {
+    this.ctx = ctx;
+    this.food = food;
+    this.isEdit = Boolean(food);
+    this.s = { name: "", cat: "autre", emoji: "🍽️", allergens: [], ...defaults, ...(food || {}) };
+    this.onSaved = onSaved;
+  }
+
+  get data() {
+    return this.ctx.client.data;
+  }
+
+  title() {
+    return `<span>${esc(this.s.emoji)}</span>${this.isEdit ? "Modifier l'aliment" : "Nouvel aliment"}`;
+  }
+
+  body() {
+    const cats = Object.fromEntries(Object.entries(this.data.categories).map(([k, c]) => [k, `${c.emoji} ${c.name}`]));
+    const allergens = Object.fromEntries(Object.entries(this.data.allergens).map(([k, a]) => [k, `${a.emoji} ${a.name}`]));
+    return `
+      <div class="field"><label>Nom</label><input type="text" data-f="name" value="${esc(this.s.name)}" placeholder="Purée maison, compote pomme-poire…"></div>
+      <div class="field"><label>Emoji</label><input type="text" data-f="emoji" value="${esc(this.s.emoji)}" style="width:90px;text-align:center;font-size:22px"></div>
+      <div class="field"><label>Catégorie</label>${ui.chips("cat", cats, this.s.cat)}</div>
+      <div class="field"><label>Allergènes contenus</label>${ui.chips("allergens", allergens, this.s.allergens, { multi: true, color: TYPES.reaction.color })}
+        <div class="hint">Important : c'est ce qui relie l'aliment au suivi des allergènes.</div></div>`;
+  }
+
+  footer() {
+    return ui.foot(this.isEdit);
+  }
+
+  handle(act, el) {
+    const v = el.dataset.v;
+    if (act === "pick") this.s.cat = v;
+    if (act === "toggle") {
+      const set = new Set(this.s.allergens);
+      set.has(v) ? set.delete(v) : set.add(v);
+      this.s.allergens = [...set];
+    }
+    return true;
+  }
+
+  input(field, value) {
+    this.s[field] = value;
+    return false;
+  }
+
+  async save() {
+    if (!this.s.name.trim()) throw new Error("nom manquant");
+    const saved = await this.ctx.client.saveFood({
+      id: this.isEdit ? this.food.id : null,
+      name: this.s.name.trim(),
+      cat: this.s.cat,
+      emoji: (this.s.emoji || "🍽️").trim() || "🍽️",
+      allergens: this.s.allergens,
+    });
+    toast("Aliment enregistré");
+    if (this.onSaved) await this.onSaved(saved);
+    return true;
+  }
+
+  async remove() {
+    if (!confirm("Supprimer cet aliment ?")) return false;
+    await this.ctx.client.deleteFood(this.food.id);
+    toast("Aliment supprimé");
+    return true;
+  }
+}
+
+/* Réglages partagés */
+class SettingsForm {
+  constructor(ctx) {
+    this.ctx = ctx;
+    const st = ctx.client.data.settings;
+    this.s = {
+      ...st,
+      bottle_presets: (st.bottle_presets || []).join(", "),
+      milks: (st.milks || []).join(", "),
+      places: (st.places || []).join(", "),
+      medicines: (st.medicines || []).join(", "),
+    };
+  }
+
+  get data() {
+    return this.ctx.client.data;
+  }
+
+  title() {
+    return "<span>⚙️</span>Réglages";
+  }
+
+  body() {
+    const s = this.s;
+    const f = this.data.features;
+    const list = (key, label, hint) =>
+      `<div class="field"><label>${label}</label><input type="text" data-f="${key}" value="${esc(s[key])}"><div class="hint">${hint}</div></div>`;
+    const numf = (key, label, unit, hint = "") =>
+      `<div class="field"><label>${label}</label><div class="stepper"><input type="number" inputmode="numeric" data-f="${key}" value="${s[key]}"><span class="unit">${unit}</span></div>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
+    return `
+      <div class="label">Biberons</div>
+      ${numf("bottle_ml", "Quantité habituelle", "ml", "Utilisée pour les biberons détectés et le bouton « Biberon ».")}
+      ${list("bottle_presets", "Quantités proposées", "Séparées par des virgules.")}
+      ${list("milks", "Laits", "Le premier est choisi par défaut.")}
+      ${list("places", "Lieux", "Ex. Maison, Nounou, Crèche, Mamie.")}
+      <div class="label" style="margin-top:22px">Diversification</div>
+      ${numf("observation_days", "Observation d'un nouvel aliment", "jours", "Durée pendant laquelle on évite d'introduire un autre aliment.")}
+      ${numf("tolerance_exposures", "« Bien toléré » après", "fois", "Nombre de prises sans réaction.")}
+      ${numf("allergen_reminder_days", "Rappeler un allergène après", "jours", "Un allergène déjà introduit est signalé s'il n'a pas été redonné depuis ce délai (0 = jamais). Suivez la fréquence conseillée par votre allergologue.")}
+      <div class="label" style="margin-top:22px">Santé</div>
+      <label class="switch"><input type="checkbox" data-f="vitamin_d" ${s.vitamin_d ? "checked" : ""}> Suivre la vitamine D quotidienne</label>
+      ${list("medicines", "Médicaments habituels", "Proposés en raccourci (ex. Doliprane 2,4 %).")}
+      <div class="alert blue" style="margin-top:18px">
+        Notifications « combien a-t-il bu ? » : <b>${f.notify ? "activées" : "désactivées"}</b> ·
+        détection de la machine : <b>${f.machine ? "activée" : "désactivée"}</b>.<br>
+        <span class="small">Ces deux options se règlent dans Paramètres → Appareils et services → Carnet de bébé → Configurer (administrateur).</span>
+      </div>`;
+  }
+
+  footer() {
+    return ui.foot(false);
+  }
+
+  handle() {
+    return false;
+  }
+
+  input(field, value) {
+    this.s[field] = value;
+    return false;
+  }
+
+  async save() {
+    const split = (v) =>
+      String(v || "")
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
+    const s = this.s;
+    await this.ctx.client.saveSettings({
+      bottle_ml: Number(s.bottle_ml),
+      bottle_presets: split(s.bottle_presets).map(Number).filter((n) => n > 0),
+      milks: split(s.milks),
+      places: split(s.places),
+      observation_days: Number(s.observation_days),
+      tolerance_exposures: Number(s.tolerance_exposures),
+      allergen_reminder_days: Number(s.allergen_reminder_days),
+      vitamin_d: Boolean(s.vitamin_d),
+      medicines: split(s.medicines),
+    });
+    toast("Réglages enregistrés");
+    return true;
+  }
+}
+
+const FORMS = {
+  biberon: BottleForm,
+  repas: MealForm,
+  reaction: ReactionForm,
+  couche: DiaperForm,
+  sommeil: SleepForm,
+  soin: CareForm,
+  mesure: MeasureForm,
+  temperature: TempForm,
+  note: NoteForm,
+};
+
+function openEntry(ctx, entryOrType, defaults = {}) {
+  const entry = typeof entryOrType === "string" ? null : entryOrType;
+  const type = entry ? entry.type : entryOrType;
+  const Form = FORMS[type];
+  if (!Form) return null;
+  return CarnetSheet.open(new Form(ctx, entry, defaults));
+}
+
+/* ===== views.js ===== */
+/* Vues du panneau. Chaque fonction reçoit le panneau (p) et renvoie du HTML. */
+
+const PANEL_CSS = `
+  ${BASE_CSS}
+  :host { display: block; min-height: 100vh; min-height: 100dvh; background: var(--cb-bg); }
+  .top {
+    position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 6px;
+    padding: calc(6px + env(safe-area-inset-top)) 8px 6px; min-height: 56px;
+    background: var(--app-header-background-color, var(--cb-bg)); color: var(--app-header-text-color, var(--cb-text));
+    border-bottom: 1px solid var(--cb-line);
+  }
+  .top .title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; font-size: 20px; font-weight: 700; }
+  .top .age { font-size: 14px; font-weight: 500; opacity: .7; }
+  .icon-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; color: inherit; }
+  main { padding: 14px 14px calc(96px + env(safe-area-inset-bottom)); max-width: 1180px; margin: 0 auto; }
+  .grid { display: grid; gap: 14px; }
+  .grid > * { min-width: 0; }
+  @media (min-width: 900px) {
+    .grid.two { grid-template-columns: 1fr 1fr; align-items: start; }
+    .span2 { grid-column: 1 / -1; }
+  }
+  nav.tabs {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; justify-content: center;
+    background: var(--cb-card); border-top: 1px solid var(--cb-line);
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+  }
+  nav.tabs .in { display: flex; width: 100%; max-width: 640px; }
+  nav.tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border-radius: 12px; font-size: 11px; font-weight: 600; color: var(--cb-muted); }
+  nav.tabs button .e { font-size: 21px; filter: grayscale(1); opacity: .7; }
+  nav.tabs button.on { color: var(--cb-accent); }
+  nav.tabs button.on .e { filter: none; opacity: 1; }
+  .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (min-width: 900px) { .actions { grid-template-columns: repeat(8, 1fr); } }
+  .action {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    min-height: 78px; border-radius: 18px; background: var(--a-bg); font-size: 13px; font-weight: 650;
+    border: 1px solid color-mix(in srgb, var(--a-c) 25%, transparent);
+  }
+  .action .e { font-size: 28px; line-height: 1; }
+  .action.live { background: var(--a-c); color: #fff; }
+  .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  @media (min-width: 600px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
+  .tile { background: var(--cb-chip); border-radius: 14px; padding: 10px 12px; min-height: 64px; text-align: left; width: 100%; }
+  .tile .k { font-size: 12px; color: var(--cb-muted); font-weight: 600; }
+  .tile .v { font-size: 20px; font-weight: 750; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile .v small { font-size: 13px; font-weight: 600; color: var(--cb-muted); }
+  .tile .d { font-size: 12px; color: var(--cb-muted); margin-top: 2px; }
+  .pending { display: grid; gap: 10px; }
+  .pending .q { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .pending .q button { min-height: 44px; border-radius: 12px; background: var(--cb-card); font-weight: 700; font-size: 14px; border: 1px solid ${tint(TYPES.biberon.color, 35)}; }
+  .progress { height: 6px; border-radius: 3px; background: var(--cb-chip); overflow: hidden; margin-top: 8px; }
+  .progress > div { height: 100%; background: #f59e0b; border-radius: 3px; }
+  .seg { display: flex; background: var(--cb-chip); border-radius: 12px; padding: 3px; gap: 3px; }
+  .seg button { flex: 1; min-height: 36px; border-radius: 10px; font-weight: 600; font-size: 13px; padding: 0 10px; }
+  .seg button.on { background: var(--cb-card); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  .allergens { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  @media (min-width: 560px) { .allergens { grid-template-columns: repeat(3, 1fr); } }
+  @media (min-width: 900px) { .allergens { grid-template-columns: repeat(4, 1fr); } }
+  .al { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--cb-chip); text-align: left; width: 100%; border: 1.5px solid transparent; }
+  .al.due { border-color: #f59e0b; }
+  .al.on { border-color: var(--cb-accent); }
+  .al .e { font-size: 20px; }
+  .al .n { font-size: 13px; font-weight: 650; line-height: 1.2; }
+  .al .st { font-size: 11.5px; line-height: 1.2; margin-top: 1px; }
+  .food { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--cb-line); width: 100%; text-align: left; }
+  .food:last-child { border-bottom: 0; }
+  .food .e { font-size: 22px; width: 30px; text-align: center; flex: none; }
+  .dots { display: inline-flex; gap: 3px; }
+  .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--cb-line); display: block; }
+  .dots i.f { background: var(--dc, #22c55e); }
+  .search { width: 100%; min-height: 44px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--cb-line); background: var(--cb-card); font-size: 16px; outline: none; }
+  .day-head { position: sticky; top: 56px; z-index: 2; background: var(--cb-bg); padding: 10px 2px 6px; font-weight: 700; font-size: 14px; display: flex; gap: 8px; }
+  .day-head .muted { font-weight: 500; }
+  .more { display: block; width: 100%; padding: 12px; text-align: center; color: var(--cb-accent); font-weight: 650; }
+  .scroll-x { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .scroll-x::-webkit-scrollbar { display: none; }
+  .vitd { display: flex; gap: 6px; flex-wrap: wrap; }
+  .vitd span { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--cb-chip); color: var(--cb-muted); }
+  .vitd span.ok { background: ${TYPES.soin.color}; color: #fff; }
+  .error { padding: 40px 20px; text-align: center; }
+`;
+
+function iconBox(type, emoji) {
+  const t = TYPES[type] || TYPES.note;
+  return `<span class="ico" style="--i-bg:${tint(t.color, 16)}">${emoji || t.emoji}</span>`;
+}
+
+function entryRow(data, e, { showDay = false } = {}) {
+  const detail = entryDetail(data, e);
+  const who = e.updated_by || e.by_name;
+  return `<button class="list-item" data-act="edit" data-id="${esc(e.id)}">
+    ${iconBox(e.type, e.type === "note" && e.milestone ? "⭐" : e.type === "couche" ? DIAPER_EMOJI[e.kind] : null)}
+    <span class="grow"><div class="t ellipsis">${esc(entryTitle(data, e))}</div>${detail ? `<div class="s ellipsis">${esc(detail)}</div>` : ""}</span>
+    <span class="time">${showDay ? `${fmt.dateShort(e.ts)} ` : ""}${fmt.time(e.ts)}</span>
+    ${who ? `<span class="who" title="${esc(who)}">${esc(initials(who))}</span>` : ""}
+  </button>`;
+}
+
+function observationBanner(p) {
+  const d = p.data;
+  const obs = d.summary.observation;
+  const days = d.settings.observation_days;
+  if (!obs.foods.length) {
+    const tried = d.summary.counts.tested;
+    if (!tried || !days) return "";
+    return `<div class="alert green">✅ Aucun aliment en observation : un nouvel aliment peut être proposé.</div>`;
+  }
+  const items = obs.foods
+    .map((id) => {
+      const st = d.summary.foods[id];
+      const start = new Date(st.first).getTime();
+      const end = new Date(st.obs_until).getTime();
+      const pct = Math.min(100, Math.max(0, ((Date.now() - start) / (end - start)) * 100));
+      return `<div style="margin-top:8px"><b>${esc(foodEmoji(d, id))} ${esc(foodName(d, id))}</b>
+        <span class="muted small">· introduit ${fmt.day(st.first).toLowerCase()} à ${fmt.time(st.first)} · ${st.exposures} prise(s)</span>
+        <div class="progress"><div style="width:${pct}%"></div></div></div>`;
+    })
+    .join("");
+  return `<div class="alert">🔍 <b>En observation</b> jusqu'à ${fmt.weekday(obs.until)}. Surveillez la peau, les selles, le comportement ; évitez un autre nouvel aliment d'ici là.${items}</div>`;
+}
+
+function allergenDue(p) {
+  const d = p.data;
+  const due = Object.entries(d.summary.allergens).filter(([, a]) => a.due);
+  if (!due.length) return "";
+  return `<div class="card"><h3>🔁 Allergènes à redonner</h3>
+    <div class="small muted" style="margin:-4px 0 10px">Déjà introduits, pas redonnés depuis ${d.settings.allergen_reminder_days} jours ou plus.</div>
+    <div class="chips">${due
+      .map(
+        ([key, a]) =>
+          `<button class="chip" data-act="give-allergen" data-v="${key}">${d.allergens[key].emoji} ${esc(d.allergens[key].name.split(" (")[0])} · <b>${a.days_since} j</b></button>`,
+      )
+      .join("")}</div></div>`;
+}
+
+function pendingCard(p) {
+  const d = p.data;
+  const ids = d.summary.bottles.pending;
+  if (!ids.length) return "";
+  return `<div class="pending">${ids
+    .map((id) => d.byId.get(id))
+    .filter(Boolean)
+    .map(
+      (b) => `<div class="alert blue"><b>🍼 Biberon de ${fmt.time(b.ts)}</b> (${b.prepared} ml${b.auto ? ", détecté" : ""}) : combien ${esc(d.baby.name)} a bu ?
+        <div class="q">
+          <button data-act="drink" data-id="${b.id}" data-v="all">Tout</button>
+          <button data-act="drink" data-id="${b.id}" data-v="l30">Reste 30</button>
+          <button data-act="drink" data-id="${b.id}" data-v="half">½</button>
+          <button data-act="edit" data-id="${b.id}">Autre…</button>
+        </div></div>`,
+    )
+    .join("")}</div>`;
+}
+
+function viewToday(p) {
+  const d = p.data;
+  const s = d.summary;
+  const b = s.bottles;
+  const sleeping = s.sleep.current;
+  const actions = [
+    ["biberon", "🍼", "Biberon"],
+    ["repas", "🥄", "Repas"],
+    ["couche", "💧", "Couche"],
+    ["sommeil", sleeping ? "☀️" : "😴", sleeping ? "Réveil" : "Dodo"],
+    ["soin", "💊", "Soin"],
+    ["temperature", "🌡️", "Temp."],
+    ["reaction", "⚠️", "Réaction"],
+    ["plus", "➕", "Plus"],
+  ];
+  const actionHtml = actions
+    .map(([type, emoji, label]) => {
+      const c = (TYPES[type] || TYPES.note).color;
+      const live = type === "sommeil" && sleeping;
+      return `<button class="action ${live ? "live" : ""}" style="--a-c:${c};--a-bg:${tint(c, 13)}" data-act="new" data-v="${type}">
+        <span class="e">${emoji}</span>${live ? `Réveil · ${fmt.dur((Date.now() - new Date(sleeping.ts)) / MIN)}` : label}</button>`;
+    })
+    .join("");
+  const last = b.last;
+  const todays = d.entries.filter((e) => dayKey(e.ts) === dayKey(new Date()) || (e.type === "sommeil" && (!e.end || dayKey(e.end) === dayKey(new Date()))));
+  const vit = d.settings.vitamin_d;
+  const tiles = [
+    `<button class="tile" data-act="tab" data-v="biberons"><div class="k">🍼 Dernier biberon</div>
+      <div class="v">${last ? fmt.ago(last.ts).replace("il y a ", "") : "—"}</div>
+      <div class="d">${last ? `${fmt.time(last.ts)} · ${last.consumed ?? "?"}/${last.prepared ?? "?"} ml` : "aucun"}</div></button>`,
+    `<button class="tile" data-act="tab" data-v="biberons"><div class="k">🥛 Lait aujourd'hui</div>
+      <div class="v">${b.today_consumed} <small>ml</small></div>
+      <div class="d">${b.today_count} biberon${b.today_count > 1 ? "s" : ""}${b.pending.length ? ` · ${b.pending.length} à compléter` : ""}</div></button>`,
+    `<div class="tile"><div class="k">⏱️ Prochain (estimé)</div>
+      <div class="v">${b.next_estimate ? fmt.time(b.next_estimate) : "—"}</div>
+      <div class="d">${b.median_interval_min ? `toutes les ${fmt.dur(b.median_interval_min)} env.` : "pas assez de données"}</div></div>`,
+    `<button class="tile" data-act="tab" data-v="journal" data-type="couche"><div class="k">💧 Couches</div>
+      <div class="v">${s.diapers.today}</div>
+      <div class="d">${s.diapers.today_poo} selles${s.diapers.last_poo ? ` · dernières ${fmt.ago(s.diapers.last_poo.ts)}` : ""}</div></button>`,
+    `<div class="tile"><div class="k">😴 Sommeil</div>
+      <div class="v">${fmt.dur(s.today_sleep_min)}</div>
+      <div class="d">${sleeping ? `dort depuis ${fmt.time(sleeping.ts)}` : s.sleep.last ? `réveillé ${fmt.ago(s.sleep.last.end)}` : "aujourd'hui"}</div></div>`,
+    `<button class="tile" data-act="tab" data-v="aliments"><div class="k">🥄 Repas</div>
+      <div class="v">${s.today_meals}</div>
+      <div class="d">${s.new_today.length ? `★ ${s.new_today.map((id) => esc(foodName(d, id))).join(", ")}` : s.last_meal ? `dernier ${fmt.ago(s.last_meal.ts)}` : "pas encore"}</div></button>`,
+  ].join("");
+  const vitCard =
+    vit && !s.care.vitamin_d_today
+      ? `<div class="alert green row"><span class="grow">💊 <b>Vitamine D</b> pas encore notée aujourd'hui.</span><button class="btn" style="min-height:38px;padding:6px 14px" data-act="vitd">Donnée ✓</button></div>`
+      : "";
+  return `<div class="grid two">
+    <div class="grid">
+      <div class="actions">${actionHtml}</div>
+      ${pendingCard(p)}
+      ${vitCard}
+      <div class="card"><h3>Aujourd'hui <span class="right muted small">${vit && s.care.vitamin_d_today ? "Vitamine D ✓" : ""}</span></h3><div class="tiles">${tiles}</div></div>
+      ${observationBanner(p)}
+      ${allergenDue(p)}
+    </div>
+    <div class="card"><h3>Journée <span class="right"><button class="small" style="color:var(--cb-accent);font-weight:650" data-act="tab" data-v="journal">Tout le journal ›</button></span></h3>
+      ${dayStrip(todays)}
+      <div style="margin-top:6px">${
+        todays.length ? todays.map((e) => entryRow(d, e)).join("") : `<div class="empty">Rien de noté aujourd'hui pour l'instant.</div>`
+      }</div></div>
+  </div>`;
+}
+
+function viewBottles(p) {
+  const d = p.data;
+  const s = d.summary;
+  const n = p.st.bottleDays;
+  const series = s.series.slice(-n);
+  const past = series.slice(0, -1).filter((r) => r.bottles);
+  const avgDay = past.length ? Math.round(past.reduce((a, r) => a + r.consumed, 0) / past.length) : null;
+  const avgCount = past.length ? past.reduce((a, r) => a + r.bottles, 0) / past.length : null;
+  const known = d.entries.filter((e) => e.type === "biberon" && e.consumed !== null && Date.now() - new Date(e.ts) < n * DAY);
+  const avgBottle = known.length ? Math.round(known.reduce((a, e) => a + e.consumed, 0) / known.length) : null;
+  const left = known.length ? Math.round(known.reduce((a, e) => a + Math.max(0, (e.prepared || e.consumed) - e.consumed), 0) / known.length) : null;
+  const bottles = d.entries.filter((e) => e.type === "biberon").slice(0, 40);
+  const groups = groupByDay(bottles);
+  return `<div class="grid two">
+    <div class="grid">
+      <div class="card">
+        <h3>🍼 Lait bu par jour</h3>
+        <div class="seg" style="margin-bottom:12px">${[7, 14, 30]
+          .map((k) => `<button class="${n === k ? "on" : ""}" data-act="bottle-days" data-v="${k}">${k} jours</button>`)
+          .join("")}</div>
+        ${bottleBars(series)}
+        <div class="tiny muted row wrap" style="margin-top:4px;gap:14px">
+          <span><span class="dot" style="background:${TYPES.biberon.color}"></span> bu</span>
+          <span><span class="dot" style="background:${tint(TYPES.biberon.color, 28)}"></span> resté dans le biberon</span>
+          <span>– – moyenne</span></div>
+      </div>
+      <div class="card"><div class="tiles">
+        <div class="tile"><div class="k">Moyenne / jour</div><div class="v">${avgDay ?? "—"} <small>ml</small></div><div class="d">${n} derniers jours</div></div>
+        <div class="tile"><div class="k">Moyenne / biberon</div><div class="v">${avgBottle ?? "—"} <small>ml</small></div><div class="d">${left !== null ? `reste ${left} ml en moyenne` : ""}</div></div>
+        <div class="tile"><div class="k">Biberons / jour</div><div class="v">${avgCount !== null ? fmt.num(avgCount) : "—"}</div><div class="d">${s.bottles.median_interval_min ? `toutes les ${fmt.dur(s.bottles.median_interval_min)}` : ""}</div></div>
+        <div class="tile"><div class="k">Sur 24 h glissantes</div><div class="v">${s.bottles.last24} <small>ml</small></div><div class="d">${avgDay ? `${Math.round((s.bottles.last24 / avgDay) * 100)} % de la moyenne` : ""}</div></div>
+      </div></div>
+      <div class="card"><h3>🕒 Rythme · 7 jours</h3>${rhythmChart(d.entries)}
+        <div class="tiny muted row wrap" style="margin-top:4px;gap:14px">
+          <span><span class="dot" style="background:${TYPES.biberon.color}"></span> biberon</span>
+          <span><span class="dot" style="background:${TYPES.repas.color};border-radius:2px"></span> repas</span>
+          <span><span class="dot" style="background:${tint(TYPES.sommeil.color, 30)}"></span> sommeil</span></div></div>
+    </div>
+    <div class="card"><h3>Derniers biberons <span class="right"><button class="btn primary" style="min-height:36px;padding:6px 12px" data-act="new" data-v="biberon">+ Biberon</button></span></h3>
+      ${groups.length ? groups.map(([day, list]) => `<div class="day-head">${fmt.day(day)}<span class="muted">· ${list.reduce((a, e) => a + (e.consumed || 0), 0)} ml</span></div>${list.map((e) => entryRow(d, e)).join("")}`).join("") : `<div class="empty">Aucun biberon noté.</div>`}
+    </div>
+  </div>`;
+}
+
+function groupByDay(entries) {
+  const groups = new Map();
+  for (const e of entries) {
+    const key = dayKey(e.ts);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(e);
+  }
+  return [...groups.entries()].map(([k, list]) => [new Date(`${k}T12:00:00`), list]);
+}
+
+const FOOD_FILTERS = {
+  all: "Tous",
+  tested: "Testés",
+  observation: "Observation",
+  reaction: "Réactions",
+  jamais: "À découvrir",
+};
+
+function foodMatches(p, food) {
+  const st = p.data.summary.foods[food.id] || { status: "jamais" };
+  const f = p.st.foodFilter;
+  if (p.st.allergen && !food.allergens.includes(p.st.allergen)) return false;
+  if (f === "tested" && !st.exposures) return false;
+  if (f === "observation" && st.status !== "observation") return false;
+  if (f === "reaction" && !["reaction", "eviter"].includes(st.status)) return false;
+  if (f === "jamais" && st.status !== "jamais") return false;
+  const q = fold(p.st.foodSearch.trim());
+  if (q && !fold(food.name).includes(q)) return false;
+  return true;
+}
+
+function foodRow(p, food) {
+  const d = p.data;
+  const st = d.summary.foods[food.id] || { status: "jamais", exposures: 0 };
+  const meta = STATUS[st.status];
+  const need = d.settings.tolerance_exposures;
+  const dots = Array.from({ length: need }, (_, i) => `<i class="${i < st.exposures ? "f" : ""}"></i>`).join("");
+  const mood = st.likes || st.dislikes || st.neutral ? (st.likes >= st.dislikes ? (st.likes >= st.neutral ? "😋" : "😐") : "🙅") : "";
+  const allergens = food.allergens.map((a) => d.allergens[a]?.emoji || "").join("");
+  return `<button class="food" data-act="food" data-v="${esc(food.id)}">
+    <span class="e">${esc(food.emoji)}</span>
+    <span class="grow"><div class="t ellipsis">${esc(food.name)} ${allergens ? `<span class="tiny" title="allergène">${allergens}</span>` : ""}</div>
+      <div class="s">${st.exposures ? `${st.exposures}× · dernière ${fmt.ago(st.last)}` : "jamais goûté"}${st.override ? " · statut forcé" : ""}</div></span>
+    ${st.exposures ? `<span class="dots" style="--dc:${meta.color}">${dots}</span>` : ""}
+    ${mood ? `<span>${mood}</span>` : ""}
+    <span class="badge" style="--b-bg:${tint(meta.color, 18)};--b-fg:${meta.color}">${meta.short}</span>
+  </button>`;
+}
+
+function viewFoods(p) {
+  const d = p.data;
+  const s = d.summary;
+  const counts = { all: d.foodList.length, tested: 0, observation: 0, reaction: 0, jamais: 0 };
+  for (const f of d.foodList) {
+    const st = s.foods[f.id]?.status || "jamais";
+    if (s.foods[f.id]?.exposures) counts.tested++;
+    if (st === "observation") counts.observation++;
+    if (st === "reaction" || st === "eviter") counts.reaction++;
+    if (st === "jamais") counts.jamais++;
+  }
+  const allergens = Object.entries(s.allergens)
+    .map(([key, a]) => {
+      const meta = STATUS[a.status];
+      const info = d.allergens[key];
+      const sub = a.status === "jamais" ? "jamais testé" : `${meta.short}${a.days_since !== null ? ` · il y a ${a.days_since} j` : ""}`;
+      return `<button class="al ${a.due ? "due" : ""} ${p.st.allergen === key ? "on" : ""}" data-act="allergen" data-v="${key}">
+        <span class="e">${info.emoji}</span><span class="grow"><div class="n">${esc(info.name.split(" (")[0])}</div>
+        <div class="st" style="color:${a.status === "jamais" ? "var(--cb-muted)" : meta.color}">${sub}${a.due ? " · à redonner" : ""}</div></span></button>`;
+    })
+    .join("");
+  const list = Object.entries(d.categories)
+    .map(([key, cat]) => {
+      const foods = d.foodList.filter((f) => f.cat === key && foodMatches(p, f));
+      if (!foods.length) return "";
+      return `<div class="day-head">${cat.emoji} ${esc(cat.name)} <span class="muted">· ${foods.length}</span></div>${foods.map((f) => foodRow(p, f)).join("")}`;
+    })
+    .join("");
+  const firstMeal = d.entries.filter((e) => e.type === "repas").slice(-1)[0];
+  return `<div class="grid two">
+    <div class="grid">
+      <div class="actions" style="grid-template-columns:repeat(3,1fr)">
+        <button class="action" style="--a-c:${TYPES.repas.color};--a-bg:${tint(TYPES.repas.color, 13)}" data-act="new" data-v="repas"><span class="e">🥄</span>Repas</button>
+        <button class="action" style="--a-c:${TYPES.reaction.color};--a-bg:${tint(TYPES.reaction.color, 13)}" data-act="new" data-v="reaction"><span class="e">⚠️</span>Réaction</button>
+        <button class="action" style="--a-c:#64748b;--a-bg:${tint("#64748b", 13)}" data-act="report"><span class="e">📄</span>Rapport</button>
+      </div>
+      ${observationBanner(p)}
+      <div class="card"><h3>🧪 Allergènes majeurs <span class="right muted small">${Object.values(s.allergens).filter((a) => a.status !== "jamais").length}/14 testés</span></h3>
+        <div class="allergens">${allergens}</div>
+        <div class="hint tiny muted" style="margin-top:10px">Statut d'après les aliments qui contiennent l'allergène. Toucher pour filtrer la liste.</div></div>
+      <div class="card"><div class="tiles">
+        <div class="tile"><div class="k">Aliments goûtés</div><div class="v">${s.counts.tested}</div><div class="d">${firstMeal ? `depuis le ${fmt.dateShort(firstMeal.ts)}` : "pas encore commencé"}</div></div>
+        <div class="tile"><div class="k">Bien tolérés</div><div class="v">${Object.values(s.foods).filter((f) => f.status === "tolere").length}</div><div class="d">≥ ${d.settings.tolerance_exposures} prises sans réaction</div></div>
+        <div class="tile"><div class="k">Réactions</div><div class="v">${s.counts.reactions}</div><div class="d">${counts.reaction} aliment(s) concerné(s)</div></div>
+      </div></div>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px"><input class="search grow" type="search" data-f="food-search" placeholder="Rechercher un aliment" value="${esc(p.st.foodSearch)}">
+        <button class="btn" data-act="food-add" title="Ajouter un aliment">+</button></div>
+      <div class="scroll-x" style="margin-bottom:6px">${Object.entries(FOOD_FILTERS)
+        .map(([k, label]) => `<button class="chip ${p.st.foodFilter === k ? "on" : ""}" data-act="food-filter" data-v="${k}">${label} <span style="opacity:.7">${counts[k]}</span></button>`)
+        .join("")}${p.st.allergen ? `<button class="chip on" style="--chip-color:${TYPES.reaction.color}" data-act="allergen" data-v="${p.st.allergen}">${d.allergens[p.st.allergen].emoji} ✕</button>` : ""}</div>
+      <div data-part="foods">${list || `<div class="empty">Aucun aliment ne correspond.</div>`}</div>
+    </div>
+  </div>`;
+}
+
+function viewHealth(p) {
+  const d = p.data;
+  const s = d.summary;
+  const m = p.st.growth;
+  const points = s.growth.filter((g) => g[m]);
+  const last = points[points.length - 1];
+  const units = { weight: "kg", length: "cm", head: "cm" };
+  const names = { weight: "Poids", length: "Taille", head: "Périmètre crânien" };
+  const extra = p.healthExtra || [];
+  const temps = extra.filter((e) => e.type === "temperature").slice(0, 6);
+  const reactions = extra.filter((e) => e.type === "reaction");
+  const milestones = extra.filter((e) => e.type === "note" && e.milestone);
+  const today = startOfDay(new Date());
+  const vitDays = new Set(s.care.vitamin_d_days);
+  const vit = Array.from({ length: 14 }, (_, i) => {
+    const day = new Date(today.getTime() - (13 - i) * DAY);
+    return `<span class="${vitDays.has(dayKey(day)) ? "ok" : ""}" title="${fmt.dateShort(day)}">${day.getDate()}</span>`;
+  }).join("");
+  return `<div class="grid two">
+    <div class="card span2-no">
+      <h3>📈 Croissance <span class="right"><button class="btn primary" style="min-height:36px;padding:6px 12px" data-act="new" data-v="mesure">+ Mesure</button></span></h3>
+      <div class="seg" style="margin-bottom:10px">${Object.entries(names)
+        .map(([k, label]) => `<button class="${m === k ? "on" : ""}" data-act="growth" data-v="${k}">${k === "head" ? "Crâne" : label}</button>`)
+        .join("")}</div>
+      ${growthChart(d.curves, points, m, s.age.months_float)}
+      <div style="margin-top:10px" class="small">${
+        last
+          ? `Dernière mesure : <b>${fmt.num(last[m], 3)} ${units[m]}</b> le ${fmt.date(last.ts)} · <b>${last[`${m}_p`] !== null ? `${fmt.num(last[`${m}_p`], 0)}ᵉ percentile` : "hors courbe"}</b> (OMS, ${d.baby.sex === "girl" ? "fille" : "garçon"})`
+          : `<span class="muted">Aucune mesure : notez celles du carnet de santé (poids, taille, périmètre crânien) pour voir la courbe.</span>`
+      }</div>
+      ${points.length > 1 ? `<div style="margin-top:6px">${points
+        .slice(-4)
+        .reverse()
+        .map((g) => `<button class="list-item" data-act="edit" data-id="${g.id}"><span class="grow small">${fmt.date(g.ts)}</span><b>${fmt.num(g[m], 3)} ${units[m]}</b><span class="muted small">P${fmt.num(g[`${m}_p`], 0)}</span></button>`)
+        .join("")}</div>` : ""}
+    </div>
+    <div class="grid">
+      ${d.settings.vitamin_d ? `<div class="card"><h3>💊 Vitamine D · 14 jours <span class="right">${s.care.vitamin_d_today ? `<span class="badge" style="--b-bg:${tint(TYPES.soin.color, 20)}">✓ aujourd'hui</span>` : `<button class="btn" style="min-height:34px;padding:4px 12px" data-act="vitd">Donnée ✓</button>`}</span></h3><div class="vitd">${vit}</div></div>` : ""}
+      <div class="card"><h3>💊 Médicaments <span class="right"><button class="btn" style="min-height:34px;padding:4px 12px" data-act="new" data-v="soin">+ Soin</button></span></h3>
+        ${
+          s.care.medicines.length
+            ? s.care.medicines
+                .map(
+                  (m) => `<div class="list-item"><span class="ico" style="--i-bg:${tint(TYPES.soin.color, 16)}">💊</span>
+                <span class="grow"><div class="t">${esc(m.name)}</div><div class="s">dernière prise ${fmt.ago(m.last)} (${fmt.time(m.last)})${m.dose ? ` · ${esc(m.dose)}` : ""} · ${m.count_24h}× sur 24 h</div></span>
+                <button class="btn" style="min-height:36px;padding:4px 12px" data-act="medicine" data-v="${esc(m.name)}">+ Prise</button></div>`,
+                )
+                .join("")
+            : `<div class="empty">Aucun médicament noté.</div>`
+        }</div>
+      <div class="card"><h3>🌡️ Températures <span class="right"><button class="btn" style="min-height:34px;padding:4px 12px" data-act="new" data-v="temperature">+</button></span></h3>
+        ${temps.length ? temps.map((e) => entryRow(d, e, { showDay: true })).join("") : `<div class="empty">Aucune prise de température.</div>`}</div>
+      <div class="card"><h3>⚠️ Réactions <span class="right muted small">${reactions.length}</span></h3>
+        ${reactions.length ? reactions.map((e) => entryRow(d, e, { showDay: true })).join("") : `<div class="empty">Aucune réaction notée.</div>`}</div>
+      <div class="card"><h3>⭐ Grandes premières <span class="right"><button class="btn" style="min-height:34px;padding:4px 12px" data-act="new" data-v="note" data-milestone="1">+</button></span></h3>
+        ${milestones.length ? milestones.map((e) => entryRow(d, e, { showDay: true })).join("") : `<div class="empty">Premier sourire, première dent… à noter ici.</div>`}</div>
+    </div>
+  </div>`;
+}
+
+function viewJournal(p) {
+  const d = p.data;
+  const type = p.st.journalType;
+  const all = [...d.entries, ...p.older].filter((e) => !type || e.type === type);
+  const groups = groupByDay(all);
+  const filters = Object.entries(TYPES)
+    .map(([k, t]) => `<button class="chip ${type === k ? "on" : ""}" style="--chip-color:${t.color}" data-act="journal-type" data-v="${k}">${t.emoji} ${t.label}</button>`)
+    .join("");
+  return `<div class="grid">
+    <div class="scroll-x"><button class="chip ${!type ? "on" : ""}" data-act="journal-type" data-v="">Tout</button>${filters}</div>
+    <div class="card">
+      ${groups.length ? groups.map(([day, list]) => `<div class="day-head">${fmt.day(day)}<span class="muted">· ${list.length}</span></div>${list.map((e) => entryRow(d, e)).join("")}`).join("") : `<div class="empty">Rien à afficher.</div>`}
+      ${p.noMore ? `<div class="empty small">Début du carnet.</div>` : `<button class="more" data-act="older">Charger les 30 jours précédents</button>`}
+    </div>
+    <div class="card"><h3>📦 Données</h3>
+      <div class="hint small muted" style="margin-bottom:10px">Tout est stocké dans Home Assistant (et donc dans ses sauvegardes). Rien ne part dans le cloud.</div>
+      <div class="chips">
+        <button class="chip" data-act="export-csv">⬇️ Tableau CSV</button>
+        <button class="chip" data-act="export-json">⬇️ Sauvegarde JSON</button>
+        ${d.user.is_admin ? `<button class="chip" data-act="import">⬆️ Importer une sauvegarde</button>` : ""}
+        <button class="chip" data-act="report">📄 Rapport pour le médecin</button>
+      </div></div>
+  </div>`;
+}
+
+/* ===== report.js ===== */
+/* Fiche aliment, rapport pour le médecin, exports. */
+
+class FoodDetail {
+  constructor(ctx, foodId) {
+    this.ctx = ctx;
+    this.id = foodId;
+    const override = this.data.catalog[foodId]?.food_note;
+    this.note = override || "";
+  }
+
+  get data() {
+    return this.ctx.client.data;
+  }
+
+  title() {
+    const f = this.data.catalog[this.id];
+    return `<span>${esc(f?.emoji || "🍽️")}</span>${esc(f?.name || this.id)}`;
+  }
+
+  explain(st) {
+    const d = this.data;
+    switch (st.status) {
+      case "jamais":
+        return "Pas encore goûté.";
+      case "observation":
+        return `Introduit ${fmt.day(st.first).toLowerCase()} à ${fmt.time(st.first)}. Observation jusqu'à ${fmt.weekday(st.obs_until)}.`;
+      case "introduit":
+        return `Introduit sans réaction. « Bien toléré » après ${d.settings.tolerance_exposures} prises (${st.exposures} pour l'instant).`;
+      case "tolere":
+        return st.override ? "Marqué « toléré » à la main (par exemple après avis médical)." : `${st.exposures} prises sans réaction.`;
+      case "reaction":
+        return `${st.reactions.length} réaction(s) notée(s). À voir avec le médecin avant de le redonner.`;
+      case "eviter":
+        return "Marqué « à éviter » (sur avis médical par exemple).";
+      default:
+        return "";
+    }
+  }
+
+  body() {
+    const d = this.data;
+    const food = d.catalog[this.id] || { allergens: [] };
+    const st = d.summary.foods[this.id] || { status: "jamais", exposures: 0, reactions: [], likes: 0, neutral: 0, dislikes: 0 };
+    const meta = STATUS[st.status];
+    const meals = d.entries.filter((e) => e.type === "repas" && (e.items || []).some((i) => i.food === this.id));
+    const reactions = d.entries.filter((e) => e.type === "reaction" && (e.foods || []).includes(this.id));
+    const override = d.catalog[this.id]?.override || null;
+    return `
+      <div class="alert" style="--a-bg:${tint(meta.color, 14)};--a-line:${tint(meta.color, 45)};margin-bottom:16px">
+        <b style="color:${meta.color}">${meta.label}</b><br>${esc(this.explain(st))}</div>
+      <dl class="kv" style="margin:0 0 16px">
+        <dt>Prises</dt><dd>${st.exposures}</dd>
+        <dt>Première fois</dt><dd>${st.first ? `${fmt.date(st.first)} à ${fmt.time(st.first)}` : "—"}</dd>
+        <dt>Dernière fois</dt><dd>${st.last ? `${fmt.ago(st.last)}` : "—"}</dd>
+        <dt>Accueil</dt><dd>😋 ${st.likes} · 😐 ${st.neutral} · 🙅 ${st.dislikes}</dd>
+        <dt>Allergènes</dt><dd>${food.allergens.length ? food.allergens.map((a) => `${d.allergens[a].emoji} ${esc(d.allergens[a].name)}`).join(", ") : "aucun allergène majeur"}</dd>
+      </dl>
+      <div class="chips" style="margin-bottom:18px">
+        <button class="btn primary" data-act="give">🥄 Noter un repas avec</button>
+        <button class="btn" data-act="react">⚠️ Réaction</button>
+      </div>
+      ${reactions.length ? `<div class="label">Réactions</div>${reactions.map((e) => entryRow(d, e, { showDay: true })).join("")}` : ""}
+      <div class="label" style="margin-top:14px">Historique récent</div>
+      ${meals.length ? meals.slice(0, 15).map((e) => entryRow(d, e, { showDay: true })).join("") : `<div class="hint">Aucun repas sur les 45 derniers jours.</div>`}
+      <div class="field" style="margin-top:20px"><label>Statut</label>
+        <div class="seg">
+          <button class="${!override ? "on" : ""}" data-act="override" data-v="">Automatique</button>
+          <button class="${override === "tolere" ? "on" : ""}" data-act="override" data-v="tolere">Toléré ✓</button>
+          <button class="${override === "eviter" ? "on" : ""}" data-act="override" data-v="eviter">À éviter</button>
+        </div>
+        <div class="hint">À forcer après un avis médical (test chez l'allergologue, éviction…).</div></div>
+      <div class="field"><label>Note sur l'aliment</label>
+        <textarea data-f="note" placeholder="Ex. mixé avec du lait, à redonner cuit…">${esc(this.note)}</textarea>
+        <button class="chip" style="margin-top:8px" data-act="save-note">Enregistrer la note</button></div>
+      ${food.custom ? `<button class="chip outline" data-act="edit-food">✏️ Modifier cet aliment</button>` : ""}`;
+  }
+
+  footer() {
+    return "";
+  }
+
+  input(field, value) {
+    this.note = value;
+    return false;
+  }
+
+  async handle(act, el) {
+    const d = this.data;
+    const override = d.catalog[this.id]?.override || null;
+    if (act === "give") {
+      this.sheet.close();
+      openEntry(this.ctx, "repas", { items: [{ food: this.id, qty: 1, unit: "cuilleres", accept: null }] });
+      return false;
+    }
+    if (act === "react") {
+      this.sheet.close();
+      openEntry(this.ctx, "reaction", { foods: [this.id] });
+      return false;
+    }
+    if (act === "override") {
+      await this.ctx.client.override(this.id, el.dataset.v || null, this.note || null);
+      toast("Statut mis à jour");
+      return true;
+    }
+    if (act === "save-note") {
+      await this.ctx.client.override(this.id, override, this.note || null);
+      toast("Note enregistrée");
+      return true;
+    }
+    if (act === "edit") {
+      const entry = d.byId.get(el.dataset.id);
+      if (entry) openEntry(this.ctx, entry);
+      return false;
+    }
+    if (act === "edit-food") {
+      this.sheet.close();
+      CarnetSheet.open(new FoodForm(this.ctx, { ...d.catalog[this.id] }));
+      return false;
+    }
+    return false;
+  }
+}
+
+/* Rapport (allergologue, pédiatre). */
+async function buildReport(client) {
+  const d = client.data;
+  const all = (await client.entries({ limit: 20000 })).entries;
+  const s = d.summary;
+  const born = new Date(`${d.baby.birth_date}T12:00:00`);
+  const foods = Object.entries(s.foods)
+    .filter(([, st]) => st.exposures || st.reactions.length || st.override)
+    .sort((a, b) => (a[1].first || "9").localeCompare(b[1].first || "9"));
+  const reactions = all.filter((e) => e.type === "reaction").reverse();
+  const meals = all.filter((e) => e.type === "repas");
+  const firstMeal = meals[meals.length - 1];
+  const acc = (st) => [st.likes ? `😋${st.likes}` : "", st.neutral ? `😐${st.neutral}` : "", st.dislikes ? `🙅${st.dislikes}` : ""].filter(Boolean).join(" ");
+  const row = (cells) => `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
+  const head = (cells) => `<tr>${cells.map((c) => `<th>${c}</th>`).join("")}</tr>`;
+  const growth = s.growth.slice(-6);
+  const avoid = foods.filter(([, st]) => st.status === "eviter" || st.status === "reaction");
+  const html = `
+    <header>
+      <h1>Carnet de ${esc(d.baby.name)}</h1>
+      <p>${d.baby.sex === "girl" ? "Née" : "Né"} le ${fmt.date(born)} · ${fmt.age(s.age)} · document du ${fmt.date(new Date())}</p>
+    </header>
+    <section><h2>Diversification</h2>
+      <p>${firstMeal ? `Commencée le <b>${fmt.date(firstMeal.ts)}</b>` : "Pas encore commencée"} · <b>${s.counts.tested}</b> aliment(s) goûté(s) · ${s.counts.reactions} réaction(s) notée(s).
+      Règle suivie : un nouvel aliment à la fois, observation de ${d.settings.observation_days} jours.</p>
+      ${
+        avoid.length
+          ? `<p class="warn"><b>À éviter / réaction :</b> ${avoid
+              .map(([id, st]) => `${esc(foodName(d, id))} (${STATUS[st.status].short.toLowerCase()}${d.catalog[id]?.food_note ? ` : ${esc(d.catalog[id].food_note)}` : ""})`)
+              .join(" ; ")}</p>`
+          : ""
+      }
+    </section>
+    <section><h2>Allergènes majeurs</h2>
+      <table>${head(["Allergène", "Statut", "Aliments testés", "Dernière fois"])}
+      ${Object.entries(s.allergens)
+        .map(([k, a]) =>
+          row([
+            `${d.allergens[k].emoji} ${esc(d.allergens[k].name)}`,
+            a.status === "jamais" ? "<span class='muted'>non testé</span>" : STATUS[a.status].short,
+            a.tested.map((id) => esc(foodName(d, id))).join(", ") || "—",
+            a.last ? fmt.date(a.last) : "—",
+          ]),
+        )
+        .join("")}</table></section>
+    <section><h2>Aliments introduits (${foods.length})</h2>
+      <table>${head(["Aliment", "1ʳᵉ fois", "Prises", "Dernière", "Statut", "Accueil"])}
+      ${foods
+        .map(([id, st]) =>
+          row([
+            `${esc(foodEmoji(d, id))} ${esc(foodName(d, id))}${(d.catalog[id]?.allergens || []).length ? ` <small>(${d.catalog[id].allergens.map((a) => esc(d.allergens[a].name.split(" (")[0])).join(", ")})</small>` : ""}`,
+            st.first ? fmt.date(st.first) : "—",
+            st.exposures,
+            st.last ? fmt.date(st.last) : "—",
+            STATUS[st.status].short,
+            acc(st),
+          ]),
+        )
+        .join("")}</table></section>
+    <section><h2>Réactions (${reactions.length})</h2>
+      ${
+        reactions.length
+          ? `<table>${head(["Date", "Aliments suspectés", "Symptômes", "Gravité", "Délai", "Traitement / notes"])}
+        ${reactions
+          .map((e) =>
+            row([
+              `${fmt.date(e.ts)} ${fmt.time(e.ts)}`,
+              (e.foods || []).map((f) => esc(foodName(d, f))).join(", ") || "—",
+              (e.symptoms || []).map((x) => esc(SYMPTOMS[x] || x)).join(", ") || "—",
+              SEVERITY[e.severity] || "—",
+              e.onset !== null && e.onset !== undefined ? fmt.dur(e.onset) : "—",
+              [e.treatment, e.note].filter(Boolean).map(esc).join(" · ") || "—",
+            ]),
+          )
+          .join("")}</table>`
+          : "<p>Aucune réaction notée.</p>"
+      }</section>
+    ${
+      growth.length
+        ? `<section><h2>Croissance (OMS)</h2><table>${head(["Date", "Poids", "Taille", "Périmètre crânien"])}
+      ${growth
+        .map((g) =>
+          row([
+            fmt.date(g.ts),
+            g.weight ? `${fmt.num(g.weight, 3)} kg <small>P${fmt.num(g.weight_p, 0)}</small>` : "—",
+            g.length ? `${fmt.num(g.length)} cm <small>P${fmt.num(g.length_p, 0)}</small>` : "—",
+            g.head ? `${fmt.num(g.head)} cm <small>P${fmt.num(g.head_p, 0)}</small>` : "—",
+          ]),
+        )
+        .join("")}</table></section>`
+        : ""
+    }
+    <section><h2>Lait (7 derniers jours)</h2>
+      <p>Moyenne : <b>${s.bottles.avg_day_7 ?? "—"} ml/jour</b>, ${s.bottles.avg_bottle_7 ?? "—"} ml par biberon${s.bottles.median_interval_min ? `, toutes les ${fmt.dur(s.bottles.median_interval_min)} environ` : ""}.</p></section>
+    <footer>Informations saisies par les parents dans le Carnet de bébé (Home Assistant).</footer>`;
+  const text = html
+    .replace(/<\/(tr|p|h1|h2|header|section)>/g, "\n")
+    .replace(/<\/t[dh]>/g, " | ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\n\s+/g, "\n")
+    .trim();
+  return { html, text };
+}
+
+const REPORT_CSS = `
+  body { font: 13px/1.45 -apple-system, system-ui, Roboto, sans-serif; color: #111; margin: 24px; }
+  h1 { font-size: 22px; margin: 0; } header p { margin: 4px 0 16px; color: #555; }
+  h2 { font-size: 15px; margin: 20px 0 8px; border-bottom: 2px solid #eee; padding-bottom: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
+  th { background: #f6f6f6; font-weight: 650; }
+  small, .muted { color: #777; }
+  .warn { background: #fef2f2; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 6px; }
+  footer { margin-top: 24px; color: #888; font-size: 11px; }
+  @media print { body { margin: 0; } section { break-inside: avoid; } }
+`;
+
+const REPORT_CSS_SCOPED = `
+  .report h1 { font-size: 20px; margin: 10px 0 0; } .report header p { margin: 4px 0 12px; color: #555; }
+  .report h2 { font-size: 14px; margin: 18px 0 8px; border-bottom: 2px solid #eee; padding-bottom: 4px; }
+  .report table { width: 100%; border-collapse: collapse; font-size: 12px; display: block; overflow-x: auto; }
+  .report th, .report td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #e5e5e5; vertical-align: top; }
+  .report th { background: #f6f6f6; font-weight: 650; white-space: nowrap; }
+  .report small, .report .muted { color: #777; }
+  .report .warn { background: #fef2f2; border: 1px solid #fecaca; padding: 8px 10px; border-radius: 6px; }
+  .report footer { margin: 18px 0 8px; color: #888; font-size: 11px; }
+`;
+
+class ReportSheet {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.report = null;
+    buildReport(ctx.client).then((r) => {
+      this.report = r;
+      this.sheet?.render();
+    });
+  }
+
+  title() {
+    return "<span>📄</span>Rapport pour le médecin";
+  }
+
+  body() {
+    if (!this.report) return `<div class="empty">Préparation…</div>`;
+    return `<div class="hint" style="margin-bottom:12px">Résumé de la diversification, des allergènes, des réactions et de la croissance, à montrer au pédiatre ou à l'allergologue.</div>
+      <div class="report" style="background:#fff;color:#111;border-radius:12px;padding:4px 12px;border:1px solid var(--cb-line);font-size:13px;line-height:1.45">
+        <style>${REPORT_CSS_SCOPED}</style>${this.report.html}</div>`;
+  }
+
+  footer() {
+    if (!this.report) return "";
+    const share = navigator.share ? `<button class="btn" data-act="share">Partager</button>` : "";
+    return `<button class="btn" data-act="copy">Copier</button>${share}<button class="btn primary" data-act="print">Imprimer / PDF</button>`;
+  }
+
+  input() {
+    return false;
+  }
+
+  async handle(act) {
+    const { html, text } = this.report;
+    const doc = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Carnet de ${esc(this.ctx.client.data.baby.name)}</title><style>${REPORT_CSS}</style></head><body>${html}</body></html>`;
+    if (act === "copy") {
+      await navigator.clipboard.writeText(text);
+      toast("Rapport copié");
+    }
+    if (act === "share") {
+      try {
+        const file = new File([doc], `carnet-${dayKey(new Date())}.html`, { type: "text/html" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: "Carnet de bébé" });
+        else await navigator.share({ title: "Carnet de bébé", text });
+      } catch (err) {
+        if (err.name !== "AbortError") toast("Partage impossible");
+      }
+    }
+    if (act === "print") {
+      const frame = document.createElement("iframe");
+      frame.style.cssText = "position:fixed;width:0;height:0;border:0;right:0;bottom:0";
+      document.body.appendChild(frame);
+      frame.contentDocument.open();
+      frame.contentDocument.write(doc);
+      frame.contentDocument.close();
+      setTimeout(() => {
+        try {
+          frame.contentWindow.focus();
+          frame.contentWindow.print();
+        } catch (err) {
+          downloadFile(`carnet-${dayKey(new Date())}.html`, doc, "text/html");
+        }
+        setTimeout(() => frame.remove(), 60000);
+      }, 250);
+    }
+    return false;
+  }
+}
+
+function downloadFile(name, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+    a.remove();
+  }, 2000);
+}
+
+async function exportCsv(client) {
+  const d = client.data;
+  const all = (await client.entries({ limit: 20000 })).entries;
+  const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [["Date", "Heure", "Type", "Résumé", "Détails", "Préparé (ml)", "Bu (ml)", "Par", "Note"].map(cell).join(";")];
+  for (const e of all) {
+    lines.push(
+      [
+        dayKey(e.ts),
+        fmt.time(e.ts),
+        TYPES[e.type]?.label || e.type,
+        entryTitle(d, e),
+        entryDetail(d, e),
+        e.type === "biberon" ? e.prepared : "",
+        e.type === "biberon" ? e.consumed : "",
+        e.updated_by || e.by_name || "",
+        e.note || "",
+      ]
+        .map(cell)
+        .join(";"),
+    );
+  }
+  downloadFile(`carnet-${fold(d.baby.name)}-${dayKey(new Date())}.csv`, `﻿${lines.join("\r\n")}`, "text/csv");
+}
+
+async function exportJson(client) {
+  const data = await client.exportData();
+  downloadFile(`carnet-${fold(client.data.baby.name)}-${dayKey(new Date())}.json`, JSON.stringify(data, null, 1), "application/json");
+}
+
+function importJson(client) {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "application/json,.json";
+  input.onchange = async () => {
+    const file = input.files[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const result = await client.importData(data);
+      toast(`${result.added} entrée(s) ajoutée(s)`);
+    } catch (err) {
+      toast(`Import impossible : ${err.message || err}`);
+    }
+  };
+  input.click();
+}
+
+/* ===== panel.js ===== */
+/* Panneau latéral « bébé » et carte Lovelace. */
+
+const TABS = [
+  ["accueil", "🏠", "Aujourd'hui"],
+  ["biberons", "🍼", "Biberons"],
+  ["aliments", "🥕", "Diversif."],
+  ["sante", "📈", "Santé"],
+  ["journal", "📖", "Journal"],
+];
+
+function navigate(path) {
+  history.pushState(null, "", path);
+  window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+}
+
+function store(key, value) {
+  try {
+    if (value === undefined) return localStorage.getItem(`carnet-bebe:${key}`);
+    localStorage.setItem(`carnet-bebe:${key}`, value);
+  } catch (err) {
+    return null;
+  }
+  return value;
+}
+
+/* Actions communes au panneau et à la carte. */
+const quick = {
+  async drink(ctx, id, how) {
+    const b = ctx.client.data.byId.get(id);
+    if (!b) return;
+    const prepared = b.prepared || 0;
+    const consumed = { all: prepared, l30: Math.max(prepared - 30, 0), half: Math.round(prepared / 2) }[how];
+    await ctx.client.saveEntry({ id, consumed });
+    toast(`🍼 ${consumed} ml bus`, { label: "Annuler", run: () => ctx.client.saveEntry({ id, consumed: null }) });
+  },
+  async sleep(ctx) {
+    const current = ctx.client.data.summary.sleep.current;
+    if (current) {
+      await ctx.client.saveEntry({ id: current.id, end: new Date().toISOString() });
+      toast(`☀️ Réveil noté · ${fmt.dur((Date.now() - new Date(current.ts)) / MIN)} de sommeil`, {
+        label: "Annuler",
+        run: () => ctx.client.saveEntry({ id: current.id, end: null }),
+      });
+    } else {
+      const entry = await ctx.client.saveEntry({ type: "sommeil", ts: new Date().toISOString() });
+      toast("😴 Dodo noté", { label: "Annuler", run: () => ctx.client.deleteEntry(entry.id) });
+    }
+  },
+  async vitaminD(ctx) {
+    const entry = await ctx.client.saveEntry({ type: "soin", kind: "vitamine_d", ts: new Date().toISOString() });
+    toast("💊 Vitamine D notée", { label: "Annuler", run: () => ctx.client.deleteEntry(entry.id) });
+  },
+  giveAllergen(ctx, key) {
+    const d = ctx.client.data;
+    const foods = d.foodList
+      .filter((f) => f.allergens.includes(key) && ["tolere", "introduit"].includes(d.summary.foods[f.id]?.status))
+      .sort((a, b) => (d.summary.foods[b.id].last || "").localeCompare(d.summary.foods[a.id].last || ""));
+    const food = foods[0];
+    openEntry(ctx, "repas", food ? { items: [{ food: food.id, qty: 1, unit: "cuilleres", accept: null }] } : {});
+  },
+};
+
+class ChooserSheet {
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+  title() {
+    return "<span>+</span>Noter autre chose";
+  }
+  body() {
+    const items = [
+      ["mesure", "📏", "Mesure", "poids, taille, périmètre crânien"],
+      ["note", "📝", "Note", "ce qui s'est passé"],
+      ["jalon", "⭐", "Grande première", "sourire, dent, retournement…"],
+      ["temperature", "🌡️", "Température", ""],
+      ["reaction", "⚠️", "Réaction", "allergie ou intolérance suspectée"],
+      ["settings", "⚙️", "Réglages", "quantités, laits, lieux, observation…"],
+    ];
+    return items
+      .map(
+        ([k, e, t, s]) => `<button class="list-item" data-act="pick-type" data-v="${k}">
+        <span class="ico" style="--i-bg:${tint((TYPES[k] || TYPES.note).color, 16)}">${e}</span>
+        <span class="grow"><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ""}</span><span class="muted">›</span></button>`,
+      )
+      .join("");
+  }
+  footer() {
+    return "";
+  }
+  input() {
+    return false;
+  }
+  handle(act, el) {
+    if (act !== "pick-type") return false;
+    const v = el.dataset.v;
+    this.sheet.close();
+    if (v === "settings") CarnetSheet.open(new SettingsForm(this.ctx));
+    else if (v === "jalon") openEntry(this.ctx, "note", { milestone: true });
+    else openEntry(this.ctx, v);
+    return false;
+  }
+}
+
+class CarnetBebePanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this.st = {
+      tab: store("tab") || "accueil",
+      bottleDays: 7,
+      foodFilter: null,
+      foodSearch: "",
+      allergen: null,
+      growth: "weight",
+      journalType: "",
+    };
+    if (!TABS.some(([k]) => k === this.st.tab)) this.st.tab = "accueil";
+    this.older = [];
+    this.noMore = false;
+    this.healthExtra = null;
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (this._menu) this._menu.hass = hass;
+    if (this.client) this.client.hass = hass;
+    if (first) this._init();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  set narrow(value) {
+    this._narrow = value;
+    if (this._menu) this._menu.narrow = value;
+  }
+
+  set panel(value) {
+    this._panel = value;
+  }
+
+  set route(value) {
+    this._route = value;
+  }
+
+  get ctx() {
+    return { client: this.client, hass: this._hass, panel: this };
+  }
+
+  get data() {
+    return this.client?.data;
+  }
+
+  connectedCallback() {
+    if (this.client && !this._off) this._listen();
+    clearInterval(this._tick);
+    this._tick = setInterval(() => this._softRender(), 30000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._tick);
+    if (this._off) {
+      this._off();
+      this._off = null;
+    }
+  }
+
+  async _init() {
+    const params = new URLSearchParams(location.search);
+    if (params.get("tab") && TABS.some(([k]) => k === params.get("tab"))) this.st.tab = params.get("tab");
+    this.shadowRoot.innerHTML = `<style>${PANEL_CSS}</style>
+      <div class="top"><span class="menu"></span><span class="title"></span>
+        <button class="icon-btn" data-act="settings" aria-label="Réglages">⚙️</button></div>
+      <main></main>
+      <nav class="tabs"><div class="in">${TABS.map(
+        ([k, e, label]) => `<button data-act="tab" data-v="${k}"><span class="e">${e}</span>${label}</button>`,
+      ).join("")}</div></nav>`;
+    this.$main = this.shadowRoot.querySelector("main");
+    this.$title = this.shadowRoot.querySelector(".title");
+    if (customElements.get("ha-menu-button")) {
+      this._menu = document.createElement("ha-menu-button");
+      this._menu.hass = this._hass;
+      this._menu.narrow = this._narrow;
+      this.shadowRoot.querySelector(".menu").appendChild(this._menu);
+    }
+    this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
+    this.shadowRoot.addEventListener("input", (ev) => this._input(ev));
+    this.$main.innerHTML = `<div class="empty">Chargement…</div>`;
+    let babies = [];
+    try {
+      babies = await CarnetClient.babies(this._hass);
+    } catch (err) {
+      this.$main.innerHTML = `<div class="error">Le carnet ne répond pas (${esc(err.message || err)}).</div>`;
+      return;
+    }
+    if (!babies.length) {
+      this.$main.innerHTML = `<div class="error">Aucun bébé configuré.<br><br>Ajoutez-le dans Paramètres → Appareils et services → Ajouter une intégration → « Carnet de bébé ».</div>`;
+      return;
+    }
+    this.babies = babies;
+    const saved = store("entry");
+    const entryId = babies.some((b) => b.entry_id === saved) ? saved : babies[0].entry_id;
+    this.client = CarnetClient.get(this._hass, entryId);
+    this._listen();
+  }
+
+  _listen() {
+    this._off = this.client.on((data, change) => {
+      if (!data) {
+        this.$main.innerHTML = `<div class="error">Chargement impossible : ${esc(this.client.error?.message || "erreur")}</div>`;
+        return;
+      }
+      if (change) {
+        this.healthExtra = null;
+        if (this.older.length) this._refreshOlder();
+        const me = this._hass.user?.name;
+        if (change.by && change.by !== me && ["add", "update"].includes(change.action)) {
+          const entry = data.byId.get(change.id);
+          if (entry) toast(`${change.by} : ${TYPES[entry.type]?.emoji || ""} ${entryTitle(data, entry)}`);
+        }
+      }
+      this.render();
+    });
+  }
+
+  _softRender() {
+    const active = this.shadowRoot.activeElement;
+    if (active && ["INPUT", "TEXTAREA"].includes(active.tagName)) return;
+    if (this.data) this.render();
+  }
+
+  render() {
+    const d = this.data;
+    if (!d) return;
+    const tab = this.st.tab;
+    const active = this.shadowRoot.activeElement;
+    const focus = active?.dataset?.f ? { f: active.dataset.f, pos: active.selectionStart } : null;
+    const switcher =
+      this.babies.length > 1
+        ? `<select data-f="baby" style="font:inherit;font-weight:700;border:0;background:none;color:inherit">${this.babies
+            .map((b) => `<option value="${b.entry_id}" ${b.entry_id === this.client.entryId ? "selected" : ""}>${esc(b.name)}</option>`)
+            .join("")}</select>`
+        : esc(d.baby.name);
+    this.$title.innerHTML = `${switcher}<span class="age">${fmt.age(d.summary.age)}</span>`;
+    this.shadowRoot.querySelectorAll("nav.tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === tab));
+    if (tab === "sante" && !this.healthExtra) this._loadHealth();
+    if (this.st.foodFilter === null) this.st.foodFilter = d.summary.counts.tested ? "tested" : "all";
+    const view = { accueil: viewToday, biberons: viewBottles, aliments: viewFoods, sante: viewHealth, journal: viewJournal }[tab];
+    this.$main.innerHTML = view(this);
+    if (focus) {
+      const el = this.shadowRoot.querySelector(`[data-f="${focus.f}"]`);
+      if (el) {
+        el.focus();
+        try {
+          el.setSelectionRange(focus.pos, focus.pos);
+        } catch (err) {
+          /* champ sans curseur */
+        }
+      }
+    }
+  }
+
+  async _loadHealth() {
+    this.healthExtra = [];
+    try {
+      const res = await this.client.entries({ types: ["temperature", "reaction", "note"], limit: 500 });
+      this.healthExtra = res.entries;
+      if (this.st.tab === "sante") this.render();
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  async _loadOlder() {
+    const oldest = this.older.length ? this.older[this.older.length - 1].ts : this.data.entries_since;
+    const end = new Date(new Date(oldest).getTime() - 1000);
+    const start = new Date(end.getTime() - 30 * DAY);
+    const res = await this.client.entries({ start: start.toISOString(), end: end.toISOString() });
+    this.older.push(...res.entries);
+    this._olderStart = start;
+    if (start < new Date(`${this.data.baby.birth_date}T00:00:00`)) this.noMore = true;
+    this.render();
+  }
+
+  async _refreshOlder() {
+    if (!this._olderStart) return;
+    const res = await this.client.entries({ start: this._olderStart.toISOString(), end: new Date(new Date(this.data.entries_since).getTime() - 1000).toISOString() });
+    this.older = res.entries;
+    this.render();
+  }
+
+  _findEntry(id) {
+    return this.data.byId.get(id) || this.older.find((e) => e.id === id) || (this.healthExtra || []).find((e) => e.id === id);
+  }
+
+  _input(ev) {
+    const el = ev.target;
+    const f = el.dataset?.f;
+    if (f === "food-search") {
+      this.st.foodSearch = el.value;
+      const part = this.shadowRoot.querySelector('[data-part="foods"]');
+      if (part) {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = viewFoods(this);
+        part.innerHTML = tmp.querySelector('[data-part="foods"]').innerHTML;
+      }
+    }
+    if (f === "baby") {
+      store("entry", el.value);
+      if (this._off) this._off();
+      this.client = CarnetClient.get(this._hass, el.value);
+      this.older = [];
+      this.healthExtra = null;
+      this._listen();
+    }
+  }
+
+  async _click(ev) {
+    const el = ev.target.closest("[data-act]");
+    if (!el || !this.data && el.dataset.act !== "tab") return;
+    const act = el.dataset.act;
+    const v = el.dataset.v;
+    const ctx = this.ctx;
+    try {
+      switch (act) {
+        case "tab":
+          this.st.tab = v;
+          store("tab", v);
+          if (el.dataset.type !== undefined) this.st.journalType = el.dataset.type;
+          this.render();
+          this.$main.scrollIntoView?.({ block: "start" });
+          window.scrollTo?.(0, 0);
+          break;
+        case "new":
+          if (v === "sommeil") await quick.sleep(ctx);
+          else if (v === "plus") CarnetSheet.open(new ChooserSheet(ctx));
+          else openEntry(ctx, v, el.dataset.milestone ? { milestone: true } : {});
+          break;
+        case "edit": {
+          const entry = this._findEntry(el.dataset.id);
+          if (entry) openEntry(ctx, entry);
+          break;
+        }
+        case "drink":
+          await quick.drink(ctx, el.dataset.id, v);
+          break;
+        case "vitd":
+          await quick.vitaminD(ctx);
+          break;
+        case "give-allergen":
+          quick.giveAllergen(ctx, v);
+          break;
+        case "settings":
+          if (this.data) CarnetSheet.open(new SettingsForm(ctx));
+          break;
+        case "bottle-days":
+          this.st.bottleDays = Number(v);
+          this.render();
+          break;
+        case "food-filter":
+          this.st.foodFilter = v;
+          this.render();
+          break;
+        case "allergen":
+          this.st.allergen = this.st.allergen === v ? null : v;
+          if (this.st.allergen) this.st.foodFilter = "all";
+          this.render();
+          break;
+        case "food":
+          CarnetSheet.open(new FoodDetail(ctx, v));
+          break;
+        case "food-add":
+          CarnetSheet.open(new FoodForm(ctx, null, { name: this.st.foodSearch.trim() }));
+          break;
+        case "growth":
+          this.st.growth = v;
+          this.render();
+          break;
+        case "journal-type":
+          this.st.journalType = v;
+          this.render();
+          break;
+        case "older":
+          await this._loadOlder();
+          break;
+        case "report":
+          CarnetSheet.open(new ReportSheet(ctx));
+          break;
+        case "export-csv":
+          await exportCsv(this.client);
+          break;
+        case "export-json":
+          await exportJson(this.client);
+          break;
+        case "import":
+          importJson(this.client);
+          break;
+        case "medicine":
+          openEntry(ctx, "soin", { kind: "medicament", name: v });
+          break;
+        default:
+          break;
+      }
+    } catch (err) {
+      toast(`Erreur : ${err.message || err}`);
+      console.error(err);
+    }
+  }
+}
+
+if (!customElements.get("carnet-bebe-panel")) customElements.define("carnet-bebe-panel", CarnetBebePanel);
+
+/* Carte compacte pour les dashboards : custom:carnet-bebe-card */
+const CARD_CSS = `
+  ${BASE_CSS}
+  ha-card, .fallback { display: block; padding: 14px; overflow: hidden; }
+  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .head .n { font-size: 17px; font-weight: 700; }
+  .head .a { font-size: 13px; color: var(--cb-muted); }
+  .head .open { margin-left: auto; color: var(--cb-accent); font-weight: 650; font-size: 14px; padding: 6px 2px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { background: var(--cb-chip); border-radius: 12px; padding: 8px 10px; text-align: left; width: 100%; }
+  .stat .k { font-size: 11.5px; color: var(--cb-muted); font-weight: 600; }
+  .stat .v { font-size: 17px; font-weight: 750; font-variant-numeric: tabular-nums; }
+  .stat .d { font-size: 11.5px; color: var(--cb-muted); }
+  .q { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+  .q button { min-height: 40px; border-radius: 10px; background: var(--cb-card); font-weight: 700; font-size: 13px; border: 1px solid ${tint(TYPES.biberon.color, 35)}; }
+  .acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .acts button { min-height: 52px; border-radius: 14px; background: var(--a-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; font-weight: 650; gap: 2px; }
+  .acts button .e { font-size: 22px; line-height: 1; }
+  .acts button.live { background: ${TYPES.sommeil.color}; color: #fff; }
+  .line { margin-top: 10px; font-size: 13px; }
+`;
+
+class CarnetBebeCard extends HTMLElement {
+  static getStubConfig() {
+    return {};
+  }
+
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+  }
+
+  setConfig(config) {
+    this.config = { show_actions: true, ...(config || {}) };
+    if (this._hass && this.client) this.render();
+  }
+
+  getCardSize() {
+    return 4;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6, rows: "auto" };
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (this.client) this.client.hass = hass;
+    if (first) this._init();
+  }
+
+  get ctx() {
+    return { client: this.client, hass: this._hass };
+  }
+
+  connectedCallback() {
+    if (this.client && !this._off) this._off = this.client.on(() => this.render());
+    clearInterval(this._tick);
+    this._tick = setInterval(() => this.render(), 30000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._tick);
+    if (this._off) {
+      this._off();
+      this._off = null;
+    }
+  }
+
+  async _init() {
+    const Card = customElements.get("ha-card") ? "ha-card" : "div";
+    this.shadowRoot.innerHTML = `<style>${CARD_CSS}</style><${Card} class="${Card === "div" ? "fallback card" : ""}"><div class="c"><div class="empty">Chargement…</div></div></${Card}>`;
+    this.$c = this.shadowRoot.querySelector(".c");
+    this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
+    try {
+      const babies = await CarnetClient.babies(this._hass);
+      const entryId = this.config?.entry_id || babies[0]?.entry_id;
+      if (!entryId) {
+        this.$c.innerHTML = `<div class="empty">Aucun bébé configuré.</div>`;
+        return;
+      }
+      this.client = CarnetClient.get(this._hass, entryId);
+      if (this.isConnected) this._off = this.client.on(() => this.render());
+    } catch (err) {
+      this.$c.innerHTML = `<div class="empty">Carnet indisponible.</div>`;
+    }
+  }
+
+  render() {
+    const d = this.client?.data;
+    if (!d || !this.$c) return;
+    const s = d.summary;
+    const b = s.bottles;
+    const last = b.last;
+    const sleeping = s.sleep.current;
+    const pending = b.pending.map((id) => d.byId.get(id)).filter(Boolean)[0];
+    const obs = s.observation.foods;
+    const due = Object.entries(s.allergens).filter(([, a]) => a.due);
+    const acts = [
+      ["biberon", "🍼", "Biberon"],
+      ["repas", "🥄", "Repas"],
+      ["couche", "💧", "Couche"],
+      ["sommeil", sleeping ? "☀️" : "😴", sleeping ? fmt.dur((Date.now() - new Date(sleeping.ts)) / MIN) : "Dodo"],
+    ];
+    this.$c.innerHTML = `
+      <div class="head"><span class="n">${esc(d.baby.name)}</span><span class="a">${fmt.age(s.age)}</span>
+        <button class="open" data-act="open">Ouvrir ›</button></div>
+      ${
+        pending
+          ? `<div class="alert blue" style="margin-bottom:10px"><b>🍼 ${fmt.time(pending.ts)} · ${pending.prepared} ml</b> : combien ${esc(d.baby.name)} a bu ?
+          <div class="q"><button data-act="drink" data-id="${pending.id}" data-v="all">Tout</button><button data-act="drink" data-id="${pending.id}" data-v="l30">−30</button>
+          <button data-act="drink" data-id="${pending.id}" data-v="half">½</button><button data-act="edit" data-id="${pending.id}">…</button></div></div>`
+          : ""
+      }
+      <div class="stats">
+        <div class="stat"><div class="k">Dernier biberon</div><div class="v">${last ? fmt.ago(last.ts).replace("il y a ", "") : "—"}</div><div class="d">${last ? `${fmt.time(last.ts)} · ${last.consumed ?? "?"} ml` : ""}</div></div>
+        <div class="stat"><div class="k">Aujourd'hui</div><div class="v">${b.today_consumed} ml</div><div class="d">${b.today_count} biberon${b.today_count > 1 ? "s" : ""}</div></div>
+        <div class="stat"><div class="k">Prochain</div><div class="v">${b.next_estimate ? fmt.time(b.next_estimate) : "—"}</div><div class="d">estimation</div></div>
+      </div>
+      ${obs.length ? `<div class="line">🔍 <b>${obs.map((id) => esc(foodName(d, id))).join(", ")}</b> en observation jusqu'à ${fmt.weekday(s.observation.until)}</div>` : ""}
+      ${due.length ? `<div class="line">🔁 À redonner : ${due.map(([k, a]) => `${d.allergens[k].emoji} ${a.days_since} j`).join(" · ")}</div>` : ""}
+      ${d.settings.vitamin_d && !s.care.vitamin_d_today && new Date().getHours() >= 12 ? `<div class="line">💊 Vitamine D pas encore notée · <button style="color:var(--cb-accent);font-weight:650" data-act="vitd">Donnée ✓</button></div>` : ""}
+      ${
+        this.config.show_actions
+          ? `<div class="acts">${acts
+              .map(([t, e, l]) => `<button class="${t === "sommeil" && sleeping ? "live" : ""}" style="--a-bg:${tint(TYPES[t].color, 13)}" data-act="new" data-v="${t}"><span class="e">${e}</span>${l}</button>`)
+              .join("")}</div>`
+          : ""
+      }`;
+  }
+
+  async _click(ev) {
+    const el = ev.target.closest("[data-act]");
+    if (!el || !this.client?.data) return;
+    ev.stopPropagation();
+    const ctx = this.ctx;
+    const v = el.dataset.v;
+    try {
+      switch (el.dataset.act) {
+        case "open":
+          navigate("/carnet-bebe");
+          break;
+        case "drink":
+          await quick.drink(ctx, el.dataset.id, v);
+          break;
+        case "edit": {
+          const entry = this.client.data.byId.get(el.dataset.id);
+          if (entry) openEntry(ctx, entry);
+          break;
+        }
+        case "vitd":
+          await quick.vitaminD(ctx);
+          break;
+        case "new":
+          if (v === "sommeil") await quick.sleep(ctx);
+          else openEntry(ctx, v);
+          break;
+        default:
+          break;
+      }
+    } catch (err) {
+      toast(`Erreur : ${err.message || err}`);
+    }
+  }
+}
+
+if (!customElements.get("carnet-bebe-card")) {
+  customElements.define("carnet-bebe-card", CarnetBebeCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "carnet-bebe-card",
+    name: "Carnet de bébé",
+    description: "Dernier biberon, lait du jour, observation en cours et saisie rapide.",
+    preview: false,
+  });
+}

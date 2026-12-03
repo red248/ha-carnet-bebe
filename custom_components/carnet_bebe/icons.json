@@ -1,0 +1,41 @@
+{
+  "entity": {
+    "sensor": {
+      "dernier_biberon": {"default": "mdi:baby-bottle-outline"},
+      "lait_aujourd_hui": {"default": "mdi:baby-bottle"},
+      "biberons_aujourd_hui": {"default": "mdi:counter"},
+      "lait_24h": {"default": "mdi:baby-bottle"},
+      "prochain_biberon": {"default": "mdi:clock-outline"},
+      "dernier_repas": {"default": "mdi:silverware-spoon"},
+      "aliments_en_observation": {"default": "mdi:magnify-scan"},
+      "aliments_introduits": {"default": "mdi:food-apple-outline"},
+      "allergenes_a_redonner": {"default": "mdi:peanut-outline"},
+      "derniere_couche": {"default": "mdi:human-baby-changing-table"},
+      "couches_aujourd_hui": {"default": "mdi:human-baby-changing-table"},
+      "sommeil_aujourd_hui": {"default": "mdi:sleep"},
+      "poids": {"default": "mdi:scale-bathroom"},
+      "age": {"default": "mdi:cake-variant-outline"}
+    },
+    "binary_sensor": {
+      "biberon_a_completer": {"default": "mdi:baby-bottle-outline", "state": {"on": "mdi:baby-bottle-outline"}},
+      "observation_en_cours": {"default": "mdi:eye-check-outline", "state": {"on": "mdi:eye-outline"}},
+      "dort": {"default": "mdi:emoticon-happy-outline", "state": {"on": "mdi:sleep"}},
+      "vitamine_d_donnee": {"default": "mdi:pill", "state": {"on": "mdi:check-circle-outline"}}
+    },
+    "calendar": {"journal": {"default": "mdi:notebook-heart-outline"}}
+  },
+  "services": {
+    "ajouter_biberon": {"service": "mdi:baby-bottle"},
+    "completer_biberon": {"service": "mdi:baby-bottle-outline"},
+    "ajouter_repas": {"service": "mdi:silverware-spoon"},
+    "ajouter_reaction": {"service": "mdi:alert-outline"},
+    "ajouter_couche": {"service": "mdi:human-baby-changing-table"},
+    "ajouter_soin": {"service": "mdi:pill"},
+    "ajouter_mesure": {"service": "mdi:ruler"},
+    "ajouter_temperature": {"service": "mdi:thermometer"},
+    "ajouter_note": {"service": "mdi:note-text-outline"},
+    "sommeil": {"service": "mdi:sleep"},
+    "supprimer_entree": {"service": "mdi:delete-outline"},
+    "resume": {"service": "mdi:text-box-search-outline"}
+  }
+}

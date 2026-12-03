@@ -1,0 +1,151 @@
+"""Détection par la machine et notifications actionnables."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+from freezegun.api import FrozenDateTimeFactory
+import pytest
+from pytest_homeassistant_custom_component.common import async_fire_time_changed, async_mock_service
+
+from custom_components.carnet_bebe.const import (
+    CONF_MACHINE_SENSOR,
+    CONF_MACHINE_THRESHOLD,
+    CONF_NOTIFY,
+    CONF_NOTIFY_DELAY,
+    CONF_VITD_TIME,
+    DOMAIN,
+)
+from custom_components.carnet_bebe.reminders import parse_reply
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.util import dt as dt_util
+
+SENSOR = "sensor.prise_babybrezza_puissance"
+
+
+def bottles(entry):
+    return [e for e in entry.runtime_data.store.entries.values() if e["type"] == "biberon"]
+
+
+@pytest.mark.parametrize(
+    "entry_options", [{CONF_MACHINE_SENSOR: SENSOR, CONF_MACHINE_THRESHOLD: 180}]
+)
+async def test_machine_detection(
+    hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Un passage au-dessus du seuil = un biberon, pas deux en 45 min, rien au retour d'indisponibilité."""
+    hass.states.async_set(SENSOR, "unavailable")
+    hass.states.async_set(SENSOR, "250")
+    await hass.async_block_till_done()
+    assert bottles(setup_entry) == []
+    hass.states.async_set(SENSOR, "120")
+    hass.states.async_set(SENSOR, "260")
+    await hass.async_block_till_done()
+    found = bottles(setup_entry)
+    assert len(found) == 1
+    assert found[0]["auto"] is True
+    assert found[0]["prepared"] == 210
+    assert found[0]["consumed"] is None
+    freezer.tick(timedelta(minutes=10))
+    hass.states.async_set(SENSOR, "100")
+    hass.states.async_set(SENSOR, "270")
+    await hass.async_block_till_done()
+    assert len(bottles(setup_entry)) == 1
+    freezer.tick(timedelta(minutes=50))
+    hass.states.async_set(SENSOR, "100")
+    hass.states.async_set(SENSOR, "270")
+    await hass.async_block_till_done()
+    assert len(bottles(setup_entry)) == 2
+
+
+@pytest.mark.parametrize(
+    "entry_options",
+    [{CONF_NOTIFY: ["notify.mobile_app_papa", "mobile_app_maman"], CONF_NOTIFY_DELAY: 20}],
+)
+async def test_bottle_prompt(
+    hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Question envoyée aux deux téléphones, réponse appliquée, notification effacée partout."""
+    papa = async_mock_service(hass, "notify", "mobile_app_papa")
+    maman = async_mock_service(hass, "notify", "mobile_app_maman")
+    res = await hass.services.async_call(
+        DOMAIN, "ajouter_biberon", {"prepare": 210}, blocking=True, return_response=True
+    )
+    freezer.tick(timedelta(minutes=19))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert papa == []
+    freezer.tick(timedelta(minutes=2))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(papa) == 1 and len(maman) == 1
+    data = papa[0].data
+    assert data["title"] == "🍼 Combien Léo a bu ?"
+    actions = data["data"]["actions"]
+    assert actions[0]["action"] == f"CARNET|{setup_entry.entry_id}|{res['id']}|all"
+    assert actions[3]["behavior"] == "textInput"
+    assert setup_entry.runtime_data.store.entries[res["id"]]["notified"] is True
+
+    hass.bus.async_fire(
+        "mobile_app_notification_action",
+        {"action": actions[3]["action"], "reply_text": "il reste 40"},
+        context=Context(user_id=None),
+    )
+    await hass.async_block_till_done()
+    assert setup_entry.runtime_data.store.entries[res["id"]]["consumed"] == 170
+    assert papa[-1].data["message"] == "clear_notification"
+    assert maman[-1].data["data"]["tag"] == f"carnet_bebe_{res['id']}"
+
+
+@pytest.mark.parametrize(
+    "entry_options",
+    [{CONF_NOTIFY: ["mobile_app_papa"], CONF_NOTIFY_DELAY: 20}],
+)
+async def test_completed_before_prompt(
+    hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Biberon complété dans le panneau avant le délai : pas de question."""
+    papa = async_mock_service(hass, "notify", "mobile_app_papa")
+    res = await hass.services.async_call(
+        DOMAIN, "ajouter_biberon", {"prepare": 180}, blocking=True, return_response=True
+    )
+    await hass.services.async_call(DOMAIN, "completer_biberon", {"id": res["id"]}, blocking=True)
+    freezer.tick(timedelta(minutes=30))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert papa == []
+
+
+@pytest.mark.parametrize(
+    "entry_options",
+    [{CONF_NOTIFY: ["mobile_app_papa"], CONF_VITD_TIME: "19:00:00"}],
+)
+async def test_vitamin_d_reminder(
+    hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Rappel le soir si pas noté, et le bouton « C'est fait » l'enregistre."""
+    papa = async_mock_service(hass, "notify", "mobile_app_papa")
+    target = dt_util.now().replace(hour=19, minute=0, second=0, microsecond=0)
+    if target <= dt_util.now():
+        target += timedelta(days=1)
+    # HA décale chaque minuterie de quelques centaines de ms
+    target += timedelta(seconds=1)
+    freezer.move_to(target)
+    async_fire_time_changed(hass, target)
+    await hass.async_block_till_done()
+    assert len(papa) == 1
+    action = papa[0].data["data"]["actions"][0]["action"]
+    hass.bus.async_fire("mobile_app_notification_action", {"action": action})
+    await hass.async_block_till_done()
+    summary = setup_entry.runtime_data.coordinator.compute()
+    assert summary["care"]["vitamin_d_today"] is True
+    assert papa[-1].data["message"] == "clear_notification"
+
+
+def test_parse_reply() -> None:
+    """Réponses libres."""
+    assert parse_reply("150", 210) == 150
+    assert parse_reply("reste 40 ml", 210) == 170
+    assert parse_reply("Tout", 210) == 210
+    assert parse_reply("bof", 210) is None
+    assert parse_reply("", 210) is None
