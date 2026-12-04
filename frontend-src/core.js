@@ -2,26 +2,44 @@
 
 const CB_VERSION = "0.1.0";
 
+/* Couleurs reprises de mobile-glass (tuile Biberons rose, chauffage orange, eau turquoise…). */
 const TYPES = {
-  biberon: { emoji: "🍼", color: "#4f8ef7", label: "Biberon" },
-  repas: { emoji: "🥄", color: "#f59e0b", label: "Repas" },
-  couche: { emoji: "💧", color: "#14b8a6", label: "Couche" },
-  sommeil: { emoji: "😴", color: "#8b5cf6", label: "Sommeil" },
-  soin: { emoji: "💊", color: "#10b981", label: "Soin" },
-  reaction: { emoji: "⚠️", color: "#ef4444", label: "Réaction" },
-  mesure: { emoji: "📏", color: "#ec4899", label: "Mesure" },
-  temperature: { emoji: "🌡️", color: "#f97316", label: "Température" },
-  note: { emoji: "📝", color: "#64748b", label: "Note" },
+  biberon: { emoji: "🍼", icon: "mdi:baby-bottle-outline", color: "#f48fb1", label: "Biberon" },
+  repas: { emoji: "🥄", icon: "mdi:silverware-spoon", color: "#ffb74d", label: "Repas" },
+  couche: { emoji: "💧", icon: "mdi:human-baby-changing-table", color: "#4dd0e1", label: "Couche" },
+  sommeil: { emoji: "😴", icon: "mdi:sleep", color: "#b39ddb", label: "Sommeil" },
+  soin: { emoji: "💊", icon: "mdi:pill", color: "#81c784", label: "Soin" },
+  reaction: { emoji: "⚠️", icon: "mdi:alert-outline", color: "#ff8a65", label: "Réaction" },
+  mesure: { emoji: "📏", icon: "mdi:ruler", color: "#ce93d8", label: "Mesure" },
+  temperature: { emoji: "🌡️", icon: "mdi:thermometer", color: "#ffab91", label: "Température" },
+  note: { emoji: "📝", icon: "mdi:note-text-outline", color: "#b0bec5", label: "Note" },
 };
 
 const STATUS = {
-  jamais: { label: "Jamais goûté", short: "À découvrir", color: "#9ca3af" },
-  observation: { label: "En observation", short: "Observation", color: "#f59e0b" },
-  introduit: { label: "Introduit", short: "Introduit", color: "#84cc16" },
-  tolere: { label: "Bien toléré", short: "Toléré", color: "#22c55e" },
-  reaction: { label: "Réaction notée", short: "Réaction", color: "#ef4444" },
-  eviter: { label: "À éviter", short: "À éviter", color: "#9f1239" },
+  jamais: { label: "Jamais goûté", short: "À découvrir", color: "#9fb0d0" },
+  observation: { label: "En observation", short: "Observation", color: "#ffca28" },
+  introduit: { label: "Introduit", short: "Introduit", color: "#aed581" },
+  tolere: { label: "Bien toléré", short: "Toléré", color: "#66bb6a" },
+  reaction: { label: "Réaction notée", short: "Réaction", color: "#ff7043" },
+  eviter: { label: "À éviter", short: "À éviter", color: "#e57373" },
 };
+
+/* Icône Home Assistant (mdi) et bulle ronde façon mobile-glass. */
+function icon(name, color = "currentColor", size = 22) {
+  return `<ha-icon icon="${name}" style="--mdc-icon-size:${size}px;color:${color};display:inline-flex"></ha-icon>`;
+}
+
+function bubble(name, color, size = 44, iconSize = 24) {
+  return `<span class="bubble" style="width:${size}px;height:${size}px">${icon(name, color, iconSize)}</span>`;
+}
+
+function typeIcon(e) {
+  if (e.type === "note" && e.milestone) return "mdi:star-outline";
+  if (e.type === "couche") return { pipi: "mdi:water-outline", selles: "mdi:emoticon-poop", mixte: "mdi:emoticon-poop" }[e.kind] || TYPES.couche.icon;
+  if (e.type === "soin" && e.kind === "vitamine_d") return "mdi:white-balance-sunny";
+  if (e.type === "soin" && e.kind === "vaccin") return "mdi:needle";
+  return (TYPES[e.type] || TYPES.note).icon;
+}
 
 const SYMPTOMS = {
   rougeurs_bouche: "Rougeurs autour de la bouche",
@@ -339,7 +357,8 @@ function foodEmoji(data, id) {
 function entryTitle(data, e) {
   switch (e.type) {
     case "biberon": {
-      if (e.consumed === null || e.consumed === undefined) return `Biberon ${e.prepared ?? "?"} ml · à compléter`;
+      if (!e.prepared && (e.consumed === null || e.consumed === undefined)) return "Biberon · quantité à indiquer";
+      if (e.consumed === null || e.consumed === undefined) return `Biberon ${e.prepared} ml · à compléter`;
       if (e.prepared && e.prepared !== e.consumed) return `Biberon ${e.consumed} ml bus sur ${e.prepared}`;
       return `Biberon ${e.consumed} ml`;
     }
@@ -399,20 +418,28 @@ function entryDetail(data, e) {
 /* Feuille de style commune (panneau, carte, fenêtres). */
 const BASE_CSS = `
   :host {
-    --cb-bg: var(--primary-background-color, #f4f5f9);
-    --cb-card: var(--card-background-color, var(--ha-card-background, #fff));
-    --cb-text: var(--primary-text-color, #1c1c1e);
-    --cb-muted: var(--secondary-text-color, #6b7280);
-    --cb-line: var(--divider-color, rgba(127,127,127,.18));
-    --cb-accent: var(--primary-color, #4f8ef7);
-    --cb-radius: 18px;
-    --cb-chip: color-mix(in srgb, var(--cb-text) 7%, transparent);
-    font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, -apple-system, system-ui, "Segoe UI", Roboto, sans-serif));
+    /* Verre de mobile-glass : cartes en dégradé bleu, bord blanc à 9 %, reflet en haut, flou. */
+    --g-card: linear-gradient(160deg, rgba(58,86,140,.55) 0%, rgba(18,28,58,.78) 100%);
+    --g-shadow: 0 12px 28px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.10);
+    --g-border: 1px solid rgba(255,255,255,.09);
+    --g-inner: rgba(8,14,30,.38);
+    --g-bubble: rgba(8,14,30,.5);
+    --cb-bg: #0f1d3d;
+    --cb-card: rgba(255,255,255,.10);
+    --cb-text: #ffffff;
+    --cb-muted: rgba(255,255,255,.68);
+    --cb-line: rgba(255,255,255,.10);
+    --cb-accent: #64b5f6;
+    --cb-chip: rgba(255,255,255,.08);
+    --cb-radius: 28px;
+    font-family: var(--ha-font-family-body, Roboto, -apple-system, system-ui, "Segoe UI", sans-serif);
     color: var(--cb-text);
+    color-scheme: dark;
     -webkit-tap-highlight-color: transparent;
   }
   * { box-sizing: border-box; }
   button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+  button:focus-visible { outline: 2px solid var(--cb-accent); outline-offset: 2px; }
   input, textarea, select { font: inherit; color: var(--cb-text); }
   .muted { color: var(--cb-muted); }
   .small { font-size: 13px; }
@@ -421,60 +448,62 @@ const BASE_CSS = `
   .grow { flex: 1; min-width: 0; }
   .wrap { flex-wrap: wrap; }
   .card {
-    background: var(--cb-card);
-    border-radius: var(--cb-radius);
-    padding: 16px;
-    box-shadow: var(--ha-card-box-shadow, 0 1px 2px rgba(0,0,0,.05));
-    border: 1px solid var(--ha-card-border-color, var(--cb-line));
+    background: var(--g-card); border: var(--g-border); box-shadow: var(--g-shadow);
+    border-radius: var(--cb-radius); padding: 16px;
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   }
-  .card h3 { margin: 0 0 10px; font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
-  .card h3 .right { margin-left: auto; font-weight: 500; }
+  .card h3 { margin: 0 0 12px; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 12px; }
+  .card h3 .right { margin-left: auto; font-weight: 600; font-size: 13px; }
+  .sub { font-size: 13px; font-weight: 700; letter-spacing: .3px; color: rgba(255,255,255,.72); text-transform: uppercase; margin: 4px 0 10px; }
+  .bubble {
+    display: inline-grid; place-items: center; flex: none; border-radius: 50%;
+    background: var(--g-bubble); border: 1px solid rgba(255,255,255,.10);
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; white-space: nowrap;
+    background: rgba(8,14,30,.5); border: 1px solid rgba(255,255,255,.12); font-size: 14px; font-weight: 700;
+  }
   .chip {
     display: inline-flex; align-items: center; gap: 6px;
-    min-height: 36px; padding: 6px 12px; border-radius: 999px;
-    background: var(--cb-chip); font-size: 14px; white-space: nowrap;
-    border: 1.5px solid transparent;
+    min-height: 38px; padding: 6px 14px; border-radius: 999px;
+    background: rgba(8,14,30,.42); border: 1px solid rgba(255,255,255,.12); font-size: 14px; font-weight: 600; white-space: nowrap;
   }
-  .chip.on { background: var(--chip-color, var(--cb-accent)); color: #fff; }
-  .chip.outline { background: transparent; border-color: var(--cb-line); }
+  .chip.on { background: var(--chip-color, var(--cb-accent)); border-color: transparent; color: #0b1530; }
+  .chip.outline { background: transparent; border: 1px dashed rgba(255,255,255,.25); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    min-height: 44px; padding: 10px 18px; border-radius: 14px;
-    background: var(--cb-chip); font-weight: 600; font-size: 15px;
+    min-height: 46px; padding: 10px 18px; border-radius: 16px;
+    background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.12); font-weight: 700; font-size: 15px;
   }
-  .btn.primary { background: var(--cb-accent); color: #fff; }
-  .btn.danger { color: #dc2626; }
+  .btn.primary { background: linear-gradient(160deg, #5aa9f5, #3d7fd6); border-color: rgba(255,255,255,.18); color: #fff; box-shadow: 0 6px 18px rgba(66,133,244,.35); }
+  .btn.danger { color: #ff8a80; }
   .btn.block { width: 100%; }
   .badge {
-    display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
-    border-radius: 999px; font-size: 12px; font-weight: 600;
-    background: var(--b-bg, var(--cb-chip)); color: var(--b-fg, var(--cb-text));
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px;
+    border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: var(--b-bg, rgba(255,255,255,.10)); color: var(--b-fg, var(--cb-text));
   }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
   .who {
-    width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center;
-    font-size: 10px; font-weight: 700; background: var(--cb-chip); color: var(--cb-muted); flex: none;
+    width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center;
+    font-size: 10px; font-weight: 800; background: rgba(8,14,30,.5); border: 1px solid rgba(255,255,255,.12); color: var(--cb-muted); flex: none;
   }
-  .empty { text-align: center; padding: 24px 12px; color: var(--cb-muted); font-size: 14px; }
+  .empty { text-align: center; padding: 22px 12px; color: var(--cb-muted); font-size: 14px; }
   .alert {
-    border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.4;
-    background: var(--a-bg, ${tint("#f59e0b", 16)}); border: 1px solid var(--a-line, ${tint("#f59e0b", 40)});
+    border-radius: 18px; padding: 12px 14px; font-size: 14px; line-height: 1.45;
+    background: var(--a-bg, rgba(255,202,40,.12)); border: 1px solid var(--a-line, rgba(255,202,40,.40));
   }
-  .alert.red { --a-bg: ${tint("#ef4444", 14)}; --a-line: ${tint("#ef4444", 45)}; }
-  .alert.blue { --a-bg: ${tint("#4f8ef7", 12)}; --a-line: ${tint("#4f8ef7", 40)}; }
-  .alert.green { --a-bg: ${tint("#22c55e", 12)}; --a-line: ${tint("#22c55e", 40)}; }
-  .alert b { font-weight: 650; }
+  .alert.red { --a-bg: rgba(255,112,67,.14); --a-line: rgba(255,112,67,.50); }
+  .alert.blue { --a-bg: rgba(100,170,255,.14); --a-line: rgba(100,170,255,.45); }
+  .alert.green { --a-bg: rgba(102,187,106,.13); --a-line: rgba(102,187,106,.42); }
+  .alert b { font-weight: 700; }
   .list-item {
     display: flex; align-items: center; gap: 12px; padding: 10px 2px; width: 100%; text-align: left;
     border-bottom: 1px solid var(--cb-line);
   }
   .list-item:last-child { border-bottom: 0; }
-  .ico {
-    width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 19px; flex: none;
-    background: var(--i-bg, var(--cb-chip));
-  }
-  .t { font-size: 15px; line-height: 1.25; }
+  .t { font-size: 15px; font-weight: 600; line-height: 1.25; }
   .s { font-size: 13px; color: var(--cb-muted); line-height: 1.3; margin-top: 2px; }
   .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .time { font-variant-numeric: tabular-nums; color: var(--cb-muted); font-size: 13px; flex: none; }

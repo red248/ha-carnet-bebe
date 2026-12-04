@@ -22,7 +22,7 @@ class BaseForm {
 
   title() {
     const t = TYPES[this.type];
-    return `<span>${t.emoji}</span>${this.isEdit ? "Modifier · " : ""}${t.label}`;
+    return `${bubble(t.icon, t.color, 38, 21)}${this.isEdit ? "Modifier · " : ""}${t.label}`;
   }
 
   footer() {
@@ -895,7 +895,7 @@ class SettingsForm {
   }
 
   title() {
-    return "<span>⚙️</span>Réglages";
+    return `${bubble("mdi:cog-outline", "#90caf9", 38, 21)}Réglages`;
   }
 
   body() {
@@ -917,6 +917,9 @@ class SettingsForm {
       ${numf("observation_days", "Observation d'un nouvel aliment", "jours", "Durée pendant laquelle on évite d'introduire un autre aliment.")}
       ${numf("tolerance_exposures", "« Bien toléré » après", "fois", "Nombre de prises sans réaction.")}
       ${numf("allergen_reminder_days", "Rappeler un allergène après", "jours", "Un allergène déjà introduit est signalé s'il n'a pas été redonné depuis ce délai (0 = jamais). Suivez la fréquence conseillée par votre allergologue.")}
+      <div class="label" style="margin-top:22px">Navigation</div>
+      <div class="field"><label>Bouton 🏠 (en bas à gauche)</label><input type="text" data-f="home_path" value="${esc(s.home_path || "/")}" placeholder="/mobile-glass/accueil">
+        <div class="hint">Page ouverte par le bouton maison : par exemple /mobile-glass/accueil. « / » = le dashboard par défaut.</div></div>
       <div class="label" style="margin-top:22px">Santé</div>
       <label class="switch"><input type="checkbox" data-f="vitamin_d" ${s.vitamin_d ? "checked" : ""}> Suivre la vitamine D quotidienne</label>
       ${list("medicines", "Médicaments habituels", "Proposés en raccourci (ex. Doliprane 2,4 %).")}
@@ -957,6 +960,7 @@ class SettingsForm {
       tolerance_exposures: Number(s.tolerance_exposures),
       allergen_reminder_days: Number(s.allergen_reminder_days),
       vitamin_d: Boolean(s.vitamin_d),
+      home_path: (s.home_path || "/").trim() || "/",
       medicines: split(s.medicines),
     });
     toast("Réglages enregistrés");

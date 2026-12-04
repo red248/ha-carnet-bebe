@@ -108,7 +108,7 @@ function dayStrip(entries) {
     }
     if (t < day.getTime()) continue;
     const meta = TYPES[e.type];
-    out += `<circle cx="${x(t)}" cy="17" r="${e.type === "biberon" ? 7 : 5}" fill="${meta.color}" stroke="var(--cb-card)" stroke-width="2"/>`;
+    out += `<circle cx="${x(t)}" cy="17" r="${e.type === "biberon" ? 7 : 5}" fill="${meta.color}" stroke="#14244a" stroke-width="2"/>`;
   }
   for (const h of [6, 12, 18]) out += `<text x="${(h / 24) * W}" y="${H}" text-anchor="middle" style="${CHART_TEXT}">${h}h</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Journée">${out}</svg>`;
@@ -161,7 +161,7 @@ function growthChart(curves, points, measure, ageMonths) {
   out += `<line x1="${X(ageMonths)}" x2="${X(ageMonths)}" y1="${T}" y2="${H - B}" stroke="var(--cb-text)" stroke-opacity=".25"/>`;
   if (points.length) {
     out += `<path d="${points.map((p, i) => `${i ? "L" : "M"}${X(p.months).toFixed(1)},${Y(p[measure]).toFixed(1)}`).join("")}" fill="none" stroke="${color}" stroke-width="2.5"/>`;
-    out += points.map((p) => `<circle cx="${X(p.months)}" cy="${Y(p[measure])}" r="4.5" fill="${color}" stroke="var(--cb-card)" stroke-width="2"/>`).join("");
+    out += points.map((p) => `<circle cx="${X(p.months)}" cy="${Y(p[measure])}" r="4.5" fill="${color}" stroke="#14244a" stroke-width="2"/>`).join("");
   }
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Courbe de croissance">${out}</svg>
     <div class="tiny muted" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px">

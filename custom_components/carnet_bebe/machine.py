@@ -34,7 +34,7 @@ def _number(state: str | None) -> float | None:
 
 
 class MachineWatcher:
-    """Ajoute un biberon « à compléter » quand la puissance dépasse le seuil."""
+    """Ajoute un biberon (heure seulement) quand la puissance dépasse le seuil."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, store: CarnetStore) -> None:
         """Lit les options de détection."""
@@ -92,7 +92,7 @@ class MachineWatcher:
             T_BOTTLE,
             {
                 "ts": now,
-                "prepared": self.store.default_bottle_ml(),
+                "prepared": None,  # la quantité est choisie ensuite dans le carnet
                 "consumed": None,
                 "milk": milks[0],
                 "place": places[0],

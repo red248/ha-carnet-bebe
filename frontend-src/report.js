@@ -265,7 +265,7 @@ class ReportSheet {
   }
 
   title() {
-    return "<span>📄</span>Rapport pour le médecin";
+    return `${bubble("mdi:file-document-outline", "#90caf9", 38, 21)}Rapport pour le médecin`;
   }
 
   body() {

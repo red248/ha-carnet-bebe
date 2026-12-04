@@ -30,8 +30,10 @@ def describe(entry: dict, catalog: dict, first_ids: set[str]) -> tuple[str, str]
     names = lambda ids: ", ".join(catalog.get(i, {}).get("name", i) for i in ids)  # noqa: E731
     if kind == T_BOTTLE:
         prepared, consumed = entry.get("prepared"), entry.get("consumed")
-        if consumed is None:
-            title = f"🍼 Biberon {prepared or '?'} ml (à compléter)"
+        if consumed is None and not prepared:
+            title = "🍼 Biberon (quantité à indiquer)"
+        elif consumed is None:
+            title = f"🍼 Biberon {prepared} ml (à compléter)"
         elif prepared and prepared != consumed:
             title = f"🍼 Biberon {consumed}/{prepared} ml"
         else:

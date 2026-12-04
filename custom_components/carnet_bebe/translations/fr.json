@@ -244,6 +244,10 @@
           "name": "Identifiant",
           "description": "Vide = dernier biberon à compléter."
         },
+        "prepare": {
+          "name": "Préparé",
+          "description": "Quantité préparée, si elle n'est pas encore connue (biberon détecté)."
+        },
         "bu": {
           "name": "Bu",
           "description": "Quantité bue."
@@ -520,6 +524,9 @@
     },
     "no_bottle": {
       "message": "Aucun biberon à compléter."
+    },
+    "no_amount": {
+      "message": "Quantité préparée inconnue : indiquez « prepare » ou « bu »."
     },
     "not_sleeping": {
       "message": "Aucun sommeil en cours."

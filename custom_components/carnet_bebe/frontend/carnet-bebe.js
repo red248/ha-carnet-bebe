@@ -5,26 +5,44 @@
 
 const CB_VERSION = "0.1.0";
 
+/* Couleurs reprises de mobile-glass (tuile Biberons rose, chauffage orange, eau turquoise…). */
 const TYPES = {
-  biberon: { emoji: "🍼", color: "#4f8ef7", label: "Biberon" },
-  repas: { emoji: "🥄", color: "#f59e0b", label: "Repas" },
-  couche: { emoji: "💧", color: "#14b8a6", label: "Couche" },
-  sommeil: { emoji: "😴", color: "#8b5cf6", label: "Sommeil" },
-  soin: { emoji: "💊", color: "#10b981", label: "Soin" },
-  reaction: { emoji: "⚠️", color: "#ef4444", label: "Réaction" },
-  mesure: { emoji: "📏", color: "#ec4899", label: "Mesure" },
-  temperature: { emoji: "🌡️", color: "#f97316", label: "Température" },
-  note: { emoji: "📝", color: "#64748b", label: "Note" },
+  biberon: { emoji: "🍼", icon: "mdi:baby-bottle-outline", color: "#f48fb1", label: "Biberon" },
+  repas: { emoji: "🥄", icon: "mdi:silverware-spoon", color: "#ffb74d", label: "Repas" },
+  couche: { emoji: "💧", icon: "mdi:human-baby-changing-table", color: "#4dd0e1", label: "Couche" },
+  sommeil: { emoji: "😴", icon: "mdi:sleep", color: "#b39ddb", label: "Sommeil" },
+  soin: { emoji: "💊", icon: "mdi:pill", color: "#81c784", label: "Soin" },
+  reaction: { emoji: "⚠️", icon: "mdi:alert-outline", color: "#ff8a65", label: "Réaction" },
+  mesure: { emoji: "📏", icon: "mdi:ruler", color: "#ce93d8", label: "Mesure" },
+  temperature: { emoji: "🌡️", icon: "mdi:thermometer", color: "#ffab91", label: "Température" },
+  note: { emoji: "📝", icon: "mdi:note-text-outline", color: "#b0bec5", label: "Note" },
 };
 
 const STATUS = {
-  jamais: { label: "Jamais goûté", short: "À découvrir", color: "#9ca3af" },
-  observation: { label: "En observation", short: "Observation", color: "#f59e0b" },
-  introduit: { label: "Introduit", short: "Introduit", color: "#84cc16" },
-  tolere: { label: "Bien toléré", short: "Toléré", color: "#22c55e" },
-  reaction: { label: "Réaction notée", short: "Réaction", color: "#ef4444" },
-  eviter: { label: "À éviter", short: "À éviter", color: "#9f1239" },
+  jamais: { label: "Jamais goûté", short: "À découvrir", color: "#9fb0d0" },
+  observation: { label: "En observation", short: "Observation", color: "#ffca28" },
+  introduit: { label: "Introduit", short: "Introduit", color: "#aed581" },
+  tolere: { label: "Bien toléré", short: "Toléré", color: "#66bb6a" },
+  reaction: { label: "Réaction notée", short: "Réaction", color: "#ff7043" },
+  eviter: { label: "À éviter", short: "À éviter", color: "#e57373" },
 };
+
+/* Icône Home Assistant (mdi) et bulle ronde façon mobile-glass. */
+function icon(name, color = "currentColor", size = 22) {
+  return `<ha-icon icon="${name}" style="--mdc-icon-size:${size}px;color:${color};display:inline-flex"></ha-icon>`;
+}
+
+function bubble(name, color, size = 44, iconSize = 24) {
+  return `<span class="bubble" style="width:${size}px;height:${size}px">${icon(name, color, iconSize)}</span>`;
+}
+
+function typeIcon(e) {
+  if (e.type === "note" && e.milestone) return "mdi:star-outline";
+  if (e.type === "couche") return { pipi: "mdi:water-outline", selles: "mdi:emoticon-poop", mixte: "mdi:emoticon-poop" }[e.kind] || TYPES.couche.icon;
+  if (e.type === "soin" && e.kind === "vitamine_d") return "mdi:white-balance-sunny";
+  if (e.type === "soin" && e.kind === "vaccin") return "mdi:needle";
+  return (TYPES[e.type] || TYPES.note).icon;
+}
 
 const SYMPTOMS = {
   rougeurs_bouche: "Rougeurs autour de la bouche",
@@ -342,7 +360,8 @@ function foodEmoji(data, id) {
 function entryTitle(data, e) {
   switch (e.type) {
     case "biberon": {
-      if (e.consumed === null || e.consumed === undefined) return `Biberon ${e.prepared ?? "?"} ml · à compléter`;
+      if (!e.prepared && (e.consumed === null || e.consumed === undefined)) return "Biberon · quantité à indiquer";
+      if (e.consumed === null || e.consumed === undefined) return `Biberon ${e.prepared} ml · à compléter`;
       if (e.prepared && e.prepared !== e.consumed) return `Biberon ${e.consumed} ml bus sur ${e.prepared}`;
       return `Biberon ${e.consumed} ml`;
     }
@@ -402,20 +421,28 @@ function entryDetail(data, e) {
 /* Feuille de style commune (panneau, carte, fenêtres). */
 const BASE_CSS = `
   :host {
-    --cb-bg: var(--primary-background-color, #f4f5f9);
-    --cb-card: var(--card-background-color, var(--ha-card-background, #fff));
-    --cb-text: var(--primary-text-color, #1c1c1e);
-    --cb-muted: var(--secondary-text-color, #6b7280);
-    --cb-line: var(--divider-color, rgba(127,127,127,.18));
-    --cb-accent: var(--primary-color, #4f8ef7);
-    --cb-radius: 18px;
-    --cb-chip: color-mix(in srgb, var(--cb-text) 7%, transparent);
-    font-family: var(--ha-font-family-body, var(--paper-font-body1_-_font-family, -apple-system, system-ui, "Segoe UI", Roboto, sans-serif));
+    /* Verre de mobile-glass : cartes en dégradé bleu, bord blanc à 9 %, reflet en haut, flou. */
+    --g-card: linear-gradient(160deg, rgba(58,86,140,.55) 0%, rgba(18,28,58,.78) 100%);
+    --g-shadow: 0 12px 28px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.10);
+    --g-border: 1px solid rgba(255,255,255,.09);
+    --g-inner: rgba(8,14,30,.38);
+    --g-bubble: rgba(8,14,30,.5);
+    --cb-bg: #0f1d3d;
+    --cb-card: rgba(255,255,255,.10);
+    --cb-text: #ffffff;
+    --cb-muted: rgba(255,255,255,.68);
+    --cb-line: rgba(255,255,255,.10);
+    --cb-accent: #64b5f6;
+    --cb-chip: rgba(255,255,255,.08);
+    --cb-radius: 28px;
+    font-family: var(--ha-font-family-body, Roboto, -apple-system, system-ui, "Segoe UI", sans-serif);
     color: var(--cb-text);
+    color-scheme: dark;
     -webkit-tap-highlight-color: transparent;
   }
   * { box-sizing: border-box; }
   button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+  button:focus-visible { outline: 2px solid var(--cb-accent); outline-offset: 2px; }
   input, textarea, select { font: inherit; color: var(--cb-text); }
   .muted { color: var(--cb-muted); }
   .small { font-size: 13px; }
@@ -424,60 +451,62 @@ const BASE_CSS = `
   .grow { flex: 1; min-width: 0; }
   .wrap { flex-wrap: wrap; }
   .card {
-    background: var(--cb-card);
-    border-radius: var(--cb-radius);
-    padding: 16px;
-    box-shadow: var(--ha-card-box-shadow, 0 1px 2px rgba(0,0,0,.05));
-    border: 1px solid var(--ha-card-border-color, var(--cb-line));
+    background: var(--g-card); border: var(--g-border); box-shadow: var(--g-shadow);
+    border-radius: var(--cb-radius); padding: 16px;
+    backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
   }
-  .card h3 { margin: 0 0 10px; font-size: 15px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
-  .card h3 .right { margin-left: auto; font-weight: 500; }
+  .card h3 { margin: 0 0 12px; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 12px; }
+  .card h3 .right { margin-left: auto; font-weight: 600; font-size: 13px; }
+  .sub { font-size: 13px; font-weight: 700; letter-spacing: .3px; color: rgba(255,255,255,.72); text-transform: uppercase; margin: 4px 0 10px; }
+  .bubble {
+    display: inline-grid; place-items: center; flex: none; border-radius: 50%;
+    background: var(--g-bubble); border: 1px solid rgba(255,255,255,.10);
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; white-space: nowrap;
+    background: rgba(8,14,30,.5); border: 1px solid rgba(255,255,255,.12); font-size: 14px; font-weight: 700;
+  }
   .chip {
     display: inline-flex; align-items: center; gap: 6px;
-    min-height: 36px; padding: 6px 12px; border-radius: 999px;
-    background: var(--cb-chip); font-size: 14px; white-space: nowrap;
-    border: 1.5px solid transparent;
+    min-height: 38px; padding: 6px 14px; border-radius: 999px;
+    background: rgba(8,14,30,.42); border: 1px solid rgba(255,255,255,.12); font-size: 14px; font-weight: 600; white-space: nowrap;
   }
-  .chip.on { background: var(--chip-color, var(--cb-accent)); color: #fff; }
-  .chip.outline { background: transparent; border-color: var(--cb-line); }
+  .chip.on { background: var(--chip-color, var(--cb-accent)); border-color: transparent; color: #0b1530; }
+  .chip.outline { background: transparent; border: 1px dashed rgba(255,255,255,.25); }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; }
   .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    min-height: 44px; padding: 10px 18px; border-radius: 14px;
-    background: var(--cb-chip); font-weight: 600; font-size: 15px;
+    min-height: 46px; padding: 10px 18px; border-radius: 16px;
+    background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.12); font-weight: 700; font-size: 15px;
   }
-  .btn.primary { background: var(--cb-accent); color: #fff; }
-  .btn.danger { color: #dc2626; }
+  .btn.primary { background: linear-gradient(160deg, #5aa9f5, #3d7fd6); border-color: rgba(255,255,255,.18); color: #fff; box-shadow: 0 6px 18px rgba(66,133,244,.35); }
+  .btn.danger { color: #ff8a80; }
   .btn.block { width: 100%; }
   .badge {
-    display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px;
-    border-radius: 999px; font-size: 12px; font-weight: 600;
-    background: var(--b-bg, var(--cb-chip)); color: var(--b-fg, var(--cb-text));
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px;
+    border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: var(--b-bg, rgba(255,255,255,.10)); color: var(--b-fg, var(--cb-text));
   }
   .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
   .who {
-    width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center;
-    font-size: 10px; font-weight: 700; background: var(--cb-chip); color: var(--cb-muted); flex: none;
+    width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center;
+    font-size: 10px; font-weight: 800; background: rgba(8,14,30,.5); border: 1px solid rgba(255,255,255,.12); color: var(--cb-muted); flex: none;
   }
-  .empty { text-align: center; padding: 24px 12px; color: var(--cb-muted); font-size: 14px; }
+  .empty { text-align: center; padding: 22px 12px; color: var(--cb-muted); font-size: 14px; }
   .alert {
-    border-radius: 14px; padding: 12px 14px; font-size: 14px; line-height: 1.4;
-    background: var(--a-bg, ${tint("#f59e0b", 16)}); border: 1px solid var(--a-line, ${tint("#f59e0b", 40)});
+    border-radius: 18px; padding: 12px 14px; font-size: 14px; line-height: 1.45;
+    background: var(--a-bg, rgba(255,202,40,.12)); border: 1px solid var(--a-line, rgba(255,202,40,.40));
   }
-  .alert.red { --a-bg: ${tint("#ef4444", 14)}; --a-line: ${tint("#ef4444", 45)}; }
-  .alert.blue { --a-bg: ${tint("#4f8ef7", 12)}; --a-line: ${tint("#4f8ef7", 40)}; }
-  .alert.green { --a-bg: ${tint("#22c55e", 12)}; --a-line: ${tint("#22c55e", 40)}; }
-  .alert b { font-weight: 650; }
+  .alert.red { --a-bg: rgba(255,112,67,.14); --a-line: rgba(255,112,67,.50); }
+  .alert.blue { --a-bg: rgba(100,170,255,.14); --a-line: rgba(100,170,255,.45); }
+  .alert.green { --a-bg: rgba(102,187,106,.13); --a-line: rgba(102,187,106,.42); }
+  .alert b { font-weight: 700; }
   .list-item {
     display: flex; align-items: center; gap: 12px; padding: 10px 2px; width: 100%; text-align: left;
     border-bottom: 1px solid var(--cb-line);
   }
   .list-item:last-child { border-bottom: 0; }
-  .ico {
-    width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; font-size: 19px; flex: none;
-    background: var(--i-bg, var(--cb-chip));
-  }
-  .t { font-size: 15px; line-height: 1.25; }
+  .t { font-size: 15px; font-weight: 600; line-height: 1.25; }
   .s { font-size: 13px; color: var(--cb-muted); line-height: 1.3; margin-top: 2px; }
   .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .time { font-variant-numeric: tabular-nums; color: var(--cb-muted); font-size: 13px; flex: none; }
@@ -489,14 +518,15 @@ const BASE_CSS = `
 const SHEET_CSS = `
   ${BASE_CSS}
   .backdrop {
-    position: fixed; inset: 0; background: rgba(0,0,0,.42); z-index: 1000;
-    opacity: 0; transition: opacity .18s ease;
+    position: fixed; inset: 0; background: rgba(2,6,18,.55); z-index: 1000;
+    opacity: 0; transition: opacity .18s ease; backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
   }
   .sheet {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 1001;
     max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column;
-    background: var(--cb-bg); border-radius: 22px 22px 0 0;
-    box-shadow: 0 -8px 30px rgba(0,0,0,.25);
+    background: linear-gradient(170deg, #22386a 0%, #14244a 40%, #0c1630 100%); color: #fff;
+    border: 1px solid rgba(255,255,255,.10); border-bottom: 0; border-radius: 28px 28px 0 0;
+    box-shadow: 0 -10px 40px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.12);
     transform: translateY(100%); transition: transform .22s cubic-bezier(.2,.8,.2,1);
   }
   .open .backdrop { opacity: 1; }
@@ -504,61 +534,59 @@ const SHEET_CSS = `
   @media (min-width: 700px) {
     .sheet {
       left: 50%; right: auto; bottom: auto; top: 50%; width: min(600px, 94vw); max-height: 88vh;
-      border-radius: 22px; transform: translate(-50%, -46%); opacity: 0;
+      border-radius: 28px; border-bottom: 1px solid rgba(255,255,255,.10); transform: translate(-50%, -46%); opacity: 0;
       transition: transform .2s ease, opacity .2s ease;
     }
     .open .sheet { transform: translate(-50%, -50%); opacity: 1; }
   }
-  .head {
-    display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px;
-    border-bottom: 1px solid var(--cb-line);
-  }
-  .head .grip { position: absolute; top: 6px; left: 50%; width: 38px; height: 5px; margin-left: -19px; border-radius: 3px; background: var(--cb-line); }
-  .head h2 { margin: 0; font-size: 18px; font-weight: 700; flex: 1; display: flex; align-items: center; gap: 10px; }
-  .x { width: 36px; height: 36px; border-radius: 50%; background: var(--cb-chip); font-size: 18px; display: grid; place-items: center; }
-  .body { overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 20px; -webkit-overflow-scrolling: touch; }
+  .head { position: relative; display: flex; align-items: center; gap: 10px; padding: 16px 16px 12px; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .head .grip { position: absolute; top: 7px; left: 50%; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px; background: rgba(255,255,255,.22); }
+  .head h2 { margin: 0; font-size: 19px; font-weight: 800; flex: 1; display: flex; align-items: center; gap: 12px; }
+  .x { width: 38px; height: 38px; border-radius: 50%; background: rgba(8,14,30,.5); border: 1px solid rgba(255,255,255,.12); font-size: 17px; display: grid; place-items: center; }
+  .body { overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px 22px; -webkit-overflow-scrolling: touch; }
   .foot {
     display: flex; gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--cb-line); background: var(--cb-bg);
+    border-top: 1px solid rgba(255,255,255,.08); background: rgba(8,14,30,.35);
   }
   .foot .btn { flex: 1; }
   .foot .btn.danger { flex: 0 0 auto; }
   .field { margin-bottom: 18px; }
-  .field > label, .label { display: block; font-size: 13px; font-weight: 650; color: var(--cb-muted); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .03em; }
-  .input, input[type=text], input[type=number], input[type=datetime-local], input[type=date], textarea, select {
-    width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 12px; font-size: 16px;
-    border: 1px solid var(--cb-line); background: var(--cb-card); outline: none;
+  .field > label, .label { display: block; font-size: 12.5px; font-weight: 700; color: rgba(255,255,255,.72); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .5px; }
+  .input, input[type=text], input[type=number], input[type=datetime-local], input[type=date], input[type=search], textarea, select {
+    width: 100%; min-height: 46px; padding: 10px 12px; border-radius: 14px; font-size: 16px; color: #fff;
+    border: 1px solid rgba(255,255,255,.14); background: rgba(8,14,30,.5); outline: none;
   }
-  input:focus, textarea:focus { border-color: var(--cb-accent); }
+  input::placeholder, textarea::placeholder { color: rgba(255,255,255,.4); }
+  input:focus, textarea:focus { border-color: rgba(100,170,255,.7); box-shadow: 0 0 0 3px rgba(100,170,255,.18); }
   textarea { min-height: 70px; resize: vertical; }
   .stepper { display: flex; align-items: center; gap: 8px; }
-  .stepper button { width: 48px; height: 48px; border-radius: 14px; background: var(--cb-chip); font-size: 22px; font-weight: 600; flex: none; }
-  .stepper input { text-align: center; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .stepper .unit { color: var(--cb-muted); font-weight: 600; flex: none; }
-  .seg { display: flex; background: var(--cb-chip); border-radius: 14px; padding: 4px; gap: 4px; }
-  .seg button { flex: 1; min-height: 40px; border-radius: 11px; font-weight: 600; font-size: 14px; }
-  .seg button.on { background: var(--cb-card); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  .stepper button { width: 50px; height: 50px; border-radius: 16px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); font-size: 22px; font-weight: 700; flex: none; }
+  .stepper input { text-align: center; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .stepper .unit { color: var(--cb-muted); font-weight: 700; flex: none; }
+  .seg { display: flex; background: rgba(8,14,30,.45); border: 1px solid rgba(255,255,255,.10); border-radius: 16px; padding: 4px; gap: 4px; }
+  .seg button { flex: 1; min-height: 40px; border-radius: 12px; font-weight: 700; font-size: 14px; color: var(--cb-muted); }
+  .seg button.on { background: rgba(100,170,255,.22); color: #fff; box-shadow: inset 0 0 0 1px rgba(100,170,255,.45); }
   .sel { display: grid; gap: 10px; margin-bottom: 14px; }
-  .sel-item { background: var(--cb-card); border-radius: 14px; padding: 10px 12px; border: 1px solid var(--cb-line); }
+  .sel-item { background: rgba(8,14,30,.4); border-radius: 18px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.10); }
   .sel-item .top { display: flex; align-items: center; gap: 8px; }
-  .sel-item .name { flex: 1; font-weight: 650; }
+  .sel-item .name { flex: 1; font-weight: 700; }
   .sel-item .ctrl { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
-  .mini { min-width: 36px; height: 36px; border-radius: 10px; background: var(--cb-chip); font-weight: 700; padding: 0 8px; }
-  .mini.on { background: var(--cb-accent); color: #fff; }
-  .qty { min-width: 44px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .cat { margin-top: 10px; }
-  .cat-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 2px; font-weight: 650; border-bottom: 1px solid var(--cb-line); }
-  .cat-head .n { margin-left: auto; font-weight: 500; font-size: 13px; color: var(--cb-muted); }
+  .mini { min-width: 38px; height: 38px; border-radius: 12px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.10); font-weight: 800; padding: 0 8px; }
+  .mini.on { background: rgba(100,170,255,.35); border-color: rgba(100,170,255,.6); }
+  .qty { min-width: 44px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .cat { margin-top: 8px; }
+  .cat-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 2px; font-weight: 700; border-bottom: 1px solid rgba(255,255,255,.08); }
+  .cat-head .n { margin-left: auto; font-weight: 600; font-size: 13px; color: var(--cb-muted); }
   .cat-body { padding: 10px 0 4px; }
-  .food-chip { --chip-color: var(--cb-accent); }
+  .food-chip { --chip-color: #90caf9; }
   .food-chip .dot { width: 8px; height: 8px; }
-  .hint { font-size: 13px; color: var(--cb-muted); margin-top: 6px; line-height: 1.35; }
+  .hint { font-size: 13px; color: var(--cb-muted); margin-top: 6px; line-height: 1.4; }
   .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; font-size: 14px; }
   .kv dt { color: var(--cb-muted); }
-  .kv dd { margin: 0; font-weight: 600; }
+  .kv dd { margin: 0; font-weight: 700; }
   .stack { display: grid; gap: 12px; }
   .switch { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-  .switch input { width: 22px; height: 22px; }
+  .switch input { width: 22px; height: 22px; accent-color: #64b5f6; }
 `;
 
 class CarnetSheet extends HTMLElement {
@@ -686,11 +714,11 @@ function toast(message, action) {
     toastHost = document.createElement("div");
     toastHost.style.cssText = "position:fixed;left:0;right:0;bottom:0;z-index:1100;pointer-events:none;";
     toastHost.attachShadow({ mode: "open" }).innerHTML = `<style>
-      .t { margin: 0 auto calc(84px + env(safe-area-inset-bottom)); width: fit-content; max-width: calc(100vw - 32px);
+      .t { margin: 0 auto calc(88px + env(safe-area-inset-bottom)); width: fit-content; max-width: calc(100vw - 32px);
         display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 14px;
-        background: #1f2937; color: #fff; font: 15px/1.3 -apple-system, system-ui, Roboto, sans-serif;
+        background: linear-gradient(160deg, rgba(40,62,110,.96), rgba(12,20,44,.98)); color: #fff; border: 1px solid rgba(255,255,255,.12); font: 15px/1.3 -apple-system, system-ui, Roboto, sans-serif;
         box-shadow: 0 6px 24px rgba(0,0,0,.3); pointer-events: auto; animation: in .2s ease; }
-      button { font: inherit; font-weight: 700; color: #93c5fd; background: none; border: 0; padding: 4px; cursor: pointer; }
+      button { font: inherit; font-weight: 700; color: #90caf9; background: none; border: 0; padding: 4px; cursor: pointer; }
       @keyframes in { from { transform: translateY(20px); opacity: 0; } }
     </style><div class="slot"></div>`;
     document.body.appendChild(toastHost);
@@ -861,7 +889,7 @@ function dayStrip(entries) {
     }
     if (t < day.getTime()) continue;
     const meta = TYPES[e.type];
-    out += `<circle cx="${x(t)}" cy="17" r="${e.type === "biberon" ? 7 : 5}" fill="${meta.color}" stroke="var(--cb-card)" stroke-width="2"/>`;
+    out += `<circle cx="${x(t)}" cy="17" r="${e.type === "biberon" ? 7 : 5}" fill="${meta.color}" stroke="#14244a" stroke-width="2"/>`;
   }
   for (const h of [6, 12, 18]) out += `<text x="${(h / 24) * W}" y="${H}" text-anchor="middle" style="${CHART_TEXT}">${h}h</text>`;
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Journée">${out}</svg>`;
@@ -914,7 +942,7 @@ function growthChart(curves, points, measure, ageMonths) {
   out += `<line x1="${X(ageMonths)}" x2="${X(ageMonths)}" y1="${T}" y2="${H - B}" stroke="var(--cb-text)" stroke-opacity=".25"/>`;
   if (points.length) {
     out += `<path d="${points.map((p, i) => `${i ? "L" : "M"}${X(p.months).toFixed(1)},${Y(p[measure]).toFixed(1)}`).join("")}" fill="none" stroke="${color}" stroke-width="2.5"/>`;
-    out += points.map((p) => `<circle cx="${X(p.months)}" cy="${Y(p[measure])}" r="4.5" fill="${color}" stroke="var(--cb-card)" stroke-width="2"/>`).join("");
+    out += points.map((p) => `<circle cx="${X(p.months)}" cy="${Y(p[measure])}" r="4.5" fill="${color}" stroke="#14244a" stroke-width="2"/>`).join("");
   }
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Courbe de croissance">${out}</svg>
     <div class="tiny muted" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px">
@@ -948,7 +976,7 @@ class BaseForm {
 
   title() {
     const t = TYPES[this.type];
-    return `<span>${t.emoji}</span>${this.isEdit ? "Modifier · " : ""}${t.label}`;
+    return `${bubble(t.icon, t.color, 38, 21)}${this.isEdit ? "Modifier · " : ""}${t.label}`;
   }
 
   footer() {
@@ -1821,7 +1849,7 @@ class SettingsForm {
   }
 
   title() {
-    return "<span>⚙️</span>Réglages";
+    return `${bubble("mdi:cog-outline", "#90caf9", 38, 21)}Réglages`;
   }
 
   body() {
@@ -1843,6 +1871,9 @@ class SettingsForm {
       ${numf("observation_days", "Observation d'un nouvel aliment", "jours", "Durée pendant laquelle on évite d'introduire un autre aliment.")}
       ${numf("tolerance_exposures", "« Bien toléré » après", "fois", "Nombre de prises sans réaction.")}
       ${numf("allergen_reminder_days", "Rappeler un allergène après", "jours", "Un allergène déjà introduit est signalé s'il n'a pas été redonné depuis ce délai (0 = jamais). Suivez la fréquence conseillée par votre allergologue.")}
+      <div class="label" style="margin-top:22px">Navigation</div>
+      <div class="field"><label>Bouton 🏠 (en bas à gauche)</label><input type="text" data-f="home_path" value="${esc(s.home_path || "/")}" placeholder="/mobile-glass/accueil">
+        <div class="hint">Page ouverte par le bouton maison : par exemple /mobile-glass/accueil. « / » = le dashboard par défaut.</div></div>
       <div class="label" style="margin-top:22px">Santé</div>
       <label class="switch"><input type="checkbox" data-f="vitamin_d" ${s.vitamin_d ? "checked" : ""}> Suivre la vitamine D quotidienne</label>
       ${list("medicines", "Médicaments habituels", "Proposés en raccourci (ex. Doliprane 2,4 %).")}
@@ -1883,6 +1914,7 @@ class SettingsForm {
       tolerance_exposures: Number(s.tolerance_exposures),
       allergen_reminder_days: Number(s.allergen_reminder_days),
       vitamin_d: Boolean(s.vitamin_d),
+      home_path: (s.home_path || "/").trim() || "/",
       medicines: split(s.medicines),
     });
     toast("Réglages enregistrés");
@@ -1911,100 +1943,134 @@ function openEntry(ctx, entryOrType, defaults = {}) {
 }
 
 /* ===== views.js ===== */
-/* Vues du panneau. Chaque fonction reçoit le panneau (p) et renvoie du HTML. */
+/* Vues du panneau, au style de mobile-glass. Chaque fonction reçoit le panneau (p) et renvoie du HTML. */
+
+const PAGE_BG =
+  "radial-gradient(130% 70% at 50% 0%, var(--cv-page-top, #2b4f8f) 0%, var(--cv-page-mid, #16294f) 45%, var(--cv-page-bottom, #0a1328) 100%) fixed";
 
 const PANEL_CSS = `
   ${BASE_CSS}
-  :host { display: block; min-height: 100vh; min-height: 100dvh; background: var(--cb-bg); }
-  .top {
-    position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 6px;
-    padding: calc(6px + env(safe-area-inset-top)) 8px 6px; min-height: 56px;
-    background: var(--app-header-background-color, var(--cb-bg)); color: var(--app-header-text-color, var(--cb-text));
-    border-bottom: 1px solid var(--cb-line);
-  }
-  .top .title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; font-size: 20px; font-weight: 700; }
-  .top .age { font-size: 14px; font-weight: 500; opacity: .7; }
-  .icon-btn { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; color: inherit; }
-  .icon-btn.back { font-size: 34px; line-height: 1; padding-bottom: 4px; width: 36px; }
-  .icon-btn[hidden] { display: none; }
-  main { padding: 14px 14px calc(96px + env(safe-area-inset-bottom)); max-width: 1180px; margin: 0 auto; }
-  .grid { display: grid; gap: 14px; }
+  :host { display: block; min-height: 100vh; min-height: 100dvh; background: #0a1328; position: relative; }
+  .page-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background: radial-gradient(130% 70% at 50% 0%, var(--cv-page-top, #2b4f8f) 0%, var(--cv-page-mid, #16294f) 45%, var(--cv-page-bottom, #0a1328) 100%); }
+  main { position: relative; z-index: 1; }
+  main { padding: calc(10px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) calc(104px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); max-width: 1180px; margin: 0 auto; }
+  .grid { display: grid; gap: 12px; }
   .grid > * { min-width: 0; }
   @media (min-width: 900px) {
     .grid.two { grid-template-columns: 1fr 1fr; align-items: start; }
-    .span2 { grid-column: 1 / -1; }
   }
-  nav.tabs {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; justify-content: center;
-    background: var(--cb-card); border-top: 1px solid var(--cb-line);
-    padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
-  }
-  nav.tabs .in { display: flex; width: 100%; max-width: 640px; }
-  nav.tabs button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; border-radius: 12px; font-size: 11px; font-weight: 600; color: var(--cb-muted); }
-  nav.tabs button .e { font-size: 21px; filter: grayscale(1); opacity: .7; }
-  nav.tabs button.on { color: var(--cb-accent); }
-  nav.tabs button.on .e { filter: none; opacity: 1; }
+
+  /* En-tête, comme la carte « Énergie » de mobile-glass */
+  .hero { display: flex; align-items: center; gap: 14px; padding: 12px 14px; margin-bottom: 12px; }
+  .hero .date { font-size: 12px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: rgba(255,255,255,.62);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero .name { font-size: 23px; font-weight: 800; line-height: 1.15; }
+  .hero select { font: inherit; font-weight: 800; font-size: 23px; border: 0; background: none; color: inherit; padding: 0; }
+  .round { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; flex: none;
+    background: rgba(8,14,30,.45); border: 1px solid rgba(255,255,255,.10); }
+
+  /* Barre flottante, comme g_nav */
+  nav.dock { position: fixed; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 6;
+    display: flex; justify-content: center; padding: 0 10px; pointer-events: none; }
+  nav.dock .in { pointer-events: auto; display: flex; align-items: center; justify-content: space-around; width: 100%; max-width: 520px;
+    padding: 6px 8px; border-radius: 34px; background: linear-gradient(160deg, rgba(40,62,110,.84), rgba(12,20,44,.94));
+    border: 1px solid rgba(255,255,255,.10); box-shadow: 0 14px 34px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.10);
+    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+  nav.dock button { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; border: 1px solid transparent; color: #f2f5ff; }
+  nav.dock button.on { background: radial-gradient(circle at 50% 35%, rgba(66,133,244,.45), rgba(20,40,80,.9));
+    border-color: rgba(100,170,255,.55); box-shadow: 0 0 18px rgba(66,165,245,.55); color: #64b5f6; }
+  nav.dock .sep { width: 1px; height: 26px; background: rgba(255,255,255,.14); }
+
+  /* Boutons d'action, comme g_act (Départ, Nuit, Aérer…) */
   .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
   @media (min-width: 900px) { .actions { grid-template-columns: repeat(8, 1fr); } }
-  .action {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-    min-height: 78px; border-radius: 18px; background: var(--a-bg); font-size: 13px; font-weight: 650;
-    border: 1px solid color-mix(in srgb, var(--a-c) 25%, transparent);
-  }
-  .action .e { font-size: 28px; line-height: 1; }
-  .action.live { background: var(--a-c); color: #fff; }
-  .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .action { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 84px;
+    border-radius: 22px; background: var(--g-card); border: var(--g-border);
+    box-shadow: 0 10px 24px rgba(0,0,0,.30), inset 0 1px 0 rgba(255,255,255,.10); font-size: 13.5px; font-weight: 700; }
+  .action.live { background: linear-gradient(160deg, rgba(179,157,219,.60), rgba(56,36,104,.88)); border-color: rgba(179,157,219,.55); }
+
+  /* Biberons : quantité puis quantité bue */
+  .bib { display: grid; gap: 10px; }
+  .bib-item { background: var(--g-inner); border: 1px solid rgba(255,255,255,.08); border-radius: 22px; padding: 12px; }
+  .bib-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .bib-head .t { font-size: 16px; font-weight: 700; }
+  .bib .sub { margin: 2px 2px 8px; font-size: 12px; }
+  .qty { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  @media (min-width: 560px) { .qty { grid-template-columns: repeat(5, 1fr); } }
+  .qty button { height: 52px; border-radius: 16px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+    font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .qty button small { font-size: 12px; font-weight: 600; opacity: .65; margin-left: 2px; }
+  .qty button.sugg { border-color: rgba(244,143,177,.8); background: rgba(244,143,177,.14); }
+  .drink { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .drink .all { grid-column: 1 / -1; height: 54px; border-radius: 16px; font-size: 17px; font-weight: 800; color: #3a1020;
+    background: linear-gradient(160deg, #f8bbd0, #f48fb1); box-shadow: 0 8px 20px rgba(244,143,177,.28); }
+  .drink button:not(.all) { height: 48px; border-radius: 14px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); font-weight: 700; font-size: 14px; }
+  .other { display: flex; gap: 8px; margin-top: 8px; }
+  .other input { flex: 1; min-width: 0; height: 48px; border-radius: 14px; border: 1px solid rgba(255,255,255,.18); background: rgba(8,14,30,.55);
+    color: #fff; font-size: 20px; font-weight: 800; text-align: center; outline: none; }
+  .other button { height: 48px; padding: 0 18px; border-radius: 14px; font-weight: 800; background: linear-gradient(160deg, #5aa9f5, #3d7fd6); }
+  .links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13.5px; font-weight: 700; }
+  .links button { color: #90caf9; padding: 4px 0; }
+
+  /* Tuiles, comme « Conso maison » / « Chaudière » */
+  .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   @media (min-width: 600px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
-  .tile { background: var(--cb-chip); border-radius: 14px; padding: 10px 12px; min-height: 64px; text-align: left; width: 100%; }
-  .tile .k { font-size: 12px; color: var(--cb-muted); font-weight: 600; }
-  .tile .v { font-size: 20px; font-weight: 750; margin-top: 2px; font-variant-numeric: tabular-nums; }
-  .tile .v small { font-size: 13px; font-weight: 600; color: var(--cb-muted); }
-  .tile .d { font-size: 12px; color: var(--cb-muted); margin-top: 2px; }
-  .pending { display: grid; gap: 10px; }
-  .pending .q { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
-  .pending .q button { min-height: 44px; border-radius: 12px; background: var(--cb-card); font-weight: 700; font-size: 14px; border: 1px solid ${tint(TYPES.biberon.color, 35)}; }
-  .progress { height: 6px; border-radius: 3px; background: var(--cb-chip); overflow: hidden; margin-top: 8px; }
-  .progress > div { height: 100%; background: #f59e0b; border-radius: 3px; }
-  .seg { display: flex; background: var(--cb-chip); border-radius: 12px; padding: 3px; gap: 3px; }
-  .seg button { flex: 1; min-height: 36px; border-radius: 10px; font-weight: 600; font-size: 13px; padding: 0 10px; }
-  .seg button.on { background: var(--cb-card); box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+  .tile { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 10px 12px; text-align: left; width: 100%;
+    background: var(--g-inner); border: 1px solid rgba(255,255,255,.08); border-radius: 18px; }
+  .tile .k { font-size: 12.5px; color: var(--cb-muted); font-weight: 600; line-height: 1.2; }
+  .tile .v { font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.25; }
+  .tile .v small { font-size: 12px; font-weight: 600; color: var(--cb-muted); }
+  .tile .d { font-size: 12px; color: var(--cb-muted); line-height: 1.25; }
+
+  .progress { height: 6px; border-radius: 3px; background: rgba(255,255,255,.10); overflow: hidden; margin-top: 8px; }
+  .progress > div { height: 100%; background: #ffca28; border-radius: 3px; box-shadow: 0 0 8px rgba(255,202,40,.6); }
+  .seg { display: flex; background: rgba(8,14,30,.45); border: 1px solid rgba(255,255,255,.10); border-radius: 16px; padding: 4px; gap: 4px; }
+  .seg button { flex: 1; min-height: 38px; border-radius: 12px; font-weight: 700; font-size: 13.5px; padding: 0 10px; color: var(--cb-muted); }
+  .seg button.on { background: rgba(100,170,255,.22); color: #fff; box-shadow: inset 0 0 0 1px rgba(100,170,255,.45); }
   .allergens { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   @media (min-width: 560px) { .allergens { grid-template-columns: repeat(3, 1fr); } }
   @media (min-width: 900px) { .allergens { grid-template-columns: repeat(4, 1fr); } }
-  .al { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--cb-chip); text-align: left; width: 100%; border: 1.5px solid transparent; }
-  .al.due { border-color: #f59e0b; }
-  .al.on { border-color: var(--cb-accent); }
+  .al { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 16px; background: var(--g-inner);
+    text-align: left; width: 100%; border: 1px solid rgba(255,255,255,.08); }
+  .al.due { border-color: rgba(255,202,40,.7); }
+  .al.on { border-color: var(--cb-accent); box-shadow: 0 0 12px rgba(100,170,255,.35); }
   .al .e { font-size: 20px; }
-  .al .n { font-size: 13px; font-weight: 650; line-height: 1.2; }
+  .al .n { font-size: 13px; font-weight: 700; line-height: 1.2; }
   .al .st { font-size: 11.5px; line-height: 1.2; margin-top: 1px; }
   .food { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--cb-line); width: 100%; text-align: left; }
   .food:last-child { border-bottom: 0; }
-  .food .e { font-size: 22px; width: 30px; text-align: center; flex: none; }
+  .food .e { font-size: 22px; width: 32px; text-align: center; flex: none; }
   .dots { display: inline-flex; gap: 3px; }
-  .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--cb-line); display: block; }
-  .dots i.f { background: var(--dc, #22c55e); }
-  .search { width: 100%; min-height: 44px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--cb-line); background: var(--cb-card); font-size: 16px; outline: none; }
-  .day-head { position: sticky; top: 56px; z-index: 2; background: var(--cb-bg); padding: 10px 2px 6px; font-weight: 700; font-size: 14px; display: flex; gap: 8px; }
-  .day-head .muted { font-weight: 500; }
-  .more { display: block; width: 100%; padding: 12px; text-align: center; color: var(--cb-accent); font-weight: 650; }
+  .dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.16); display: block; }
+  .dots i.f { background: var(--dc, #66bb6a); }
+  .search { width: 100%; min-height: 46px; padding: 10px 14px; border-radius: 16px; border: 1px solid rgba(255,255,255,.14);
+    background: rgba(8,14,30,.5); color: #fff; font-size: 16px; outline: none; }
+  .search::placeholder { color: rgba(255,255,255,.45); }
+  .day-head { padding: 14px 2px 4px; font-weight: 700; font-size: 12.5px; letter-spacing: .5px; text-transform: uppercase;
+    color: rgba(255,255,255,.72); display: flex; gap: 8px; }
+  .day-head .muted { font-weight: 600; text-transform: none; letter-spacing: 0; }
+  .more { display: block; width: 100%; padding: 12px; text-align: center; color: #90caf9; font-weight: 700; }
   .scroll-x { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   .scroll-x::-webkit-scrollbar { display: none; }
   .vitd { display: flex; gap: 6px; flex-wrap: wrap; }
-  .vitd span { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--cb-chip); color: var(--cb-muted); }
-  .vitd span.ok { background: ${TYPES.soin.color}; color: #fff; }
+  .vitd span { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; font-size: 11px; font-weight: 800;
+    background: rgba(8,14,30,.45); color: var(--cb-muted); }
+  .vitd span.ok { background: rgba(129,199,132,.85); color: #0b2410; }
   .error { padding: 40px 20px; text-align: center; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 12px; color: var(--cb-muted); }
 `;
 
-function iconBox(type, emoji) {
-  const t = TYPES[type] || TYPES.note;
-  return `<span class="ico" style="--i-bg:${tint(t.color, 16)}">${emoji || t.emoji}</span>`;
+function head(iconName, color, title, right = "") {
+  return `<h3>${bubble(iconName, color, 40, 22)}<span>${title}</span>${right ? `<span class="right">${right}</span>` : ""}</h3>`;
 }
 
 function entryRow(data, e, { showDay = false } = {}) {
   const detail = entryDetail(data, e);
   const who = e.updated_by || e.by_name;
+  const color = e.type === "note" && e.milestone ? "#ffd54f" : (TYPES[e.type] || TYPES.note).color;
   return `<button class="list-item" data-act="edit" data-id="${esc(e.id)}">
-    ${iconBox(e.type, e.type === "note" && e.milestone ? "⭐" : e.type === "couche" ? DIAPER_EMOJI[e.kind] : null)}
+    ${bubble(typeIcon(e), color, 40, 21)}
     <span class="grow"><div class="t ellipsis">${esc(entryTitle(data, e))}</div>${detail ? `<div class="s ellipsis">${esc(detail)}</div>` : ""}</span>
     <span class="time">${showDay ? `${fmt.dateShort(e.ts)} ` : ""}${fmt.time(e.ts)}</span>
     ${who ? `<span class="who" title="${esc(who)}">${esc(initials(who))}</span>` : ""}
@@ -2016,9 +2082,8 @@ function observationBanner(p) {
   const obs = d.summary.observation;
   const days = d.settings.observation_days;
   if (!obs.foods.length) {
-    const tried = d.summary.counts.tested;
-    if (!tried || !days) return "";
-    return `<div class="alert green">✅ Aucun aliment en observation : un nouvel aliment peut être proposé.</div>`;
+    if (!d.summary.counts.tested || !days) return "";
+    return `<div class="alert green row">${icon("mdi:check-circle-outline", "#81c784", 22)}<span>Aucun aliment en observation : un nouvel aliment peut être proposé.</span></div>`;
   }
   const items = obs.foods
     .map((id) => {
@@ -2026,19 +2091,20 @@ function observationBanner(p) {
       const start = new Date(st.first).getTime();
       const end = new Date(st.obs_until).getTime();
       const pct = Math.min(100, Math.max(0, ((Date.now() - start) / (end - start)) * 100));
-      return `<div style="margin-top:8px"><b>${esc(foodEmoji(d, id))} ${esc(foodName(d, id))}</b>
+      return `<div style="margin-top:10px"><b>${esc(foodEmoji(d, id))} ${esc(foodName(d, id))}</b>
         <span class="muted small">· introduit ${fmt.day(st.first).toLowerCase()} à ${fmt.time(st.first)} · ${st.exposures} prise(s)</span>
         <div class="progress"><div style="width:${pct}%"></div></div></div>`;
     })
     .join("");
-  return `<div class="alert">🔍 <b>En observation</b> jusqu'à ${fmt.weekday(obs.until)}. Surveillez la peau, les selles, le comportement ; évitez un autre nouvel aliment d'ici là.${items}</div>`;
+  return `<div class="alert"><div class="row" style="align-items:flex-start">${icon("mdi:eye-outline", "#ffca28", 22)}
+    <span><b>En observation</b> jusqu'à ${fmt.weekday(obs.until)}. Surveillez la peau, les selles, le comportement ; évitez un autre nouvel aliment d'ici là.</span></div>${items}</div>`;
 }
 
 function allergenDue(p) {
   const d = p.data;
   const due = Object.entries(d.summary.allergens).filter(([, a]) => a.due);
   if (!due.length) return "";
-  return `<div class="card"><h3>🔁 Allergènes à redonner</h3>
+  return `<div class="card">${head("mdi:repeat", "#ffca28", "Allergènes à redonner")}
     <div class="small muted" style="margin:-4px 0 10px">Déjà introduits, pas redonnés depuis ${d.settings.allergen_reminder_days} jours ou plus.</div>
     <div class="chips">${due
       .map(
@@ -2048,132 +2114,119 @@ function allergenDue(p) {
       .join("")}</div></div>`;
 }
 
-function pendingCard(p) {
-  const d = p.data;
-  const ids = d.summary.bottles.pending;
-  if (!ids.length) return "";
-  return `<div class="pending">${ids
-    .map((id) => d.byId.get(id))
-    .filter(Boolean)
-    .map(
-      (b) => `<div class="alert blue"><b>🍼 Biberon de ${fmt.time(b.ts)}</b> (${b.prepared} ml${b.auto ? ", détecté" : ""}) : combien ${esc(d.baby.name)} a bu ?
-        <div class="q">
-          <button data-act="drink" data-id="${b.id}" data-v="all">Tout</button>
-          <button data-act="drink" data-id="${b.id}" data-v="l30">Reste 30</button>
-          <button data-act="drink" data-id="${b.id}" data-v="half">½</button>
-          <button data-act="edit" data-id="${b.id}">Autre…</button>
-        </div></div>`,
-    )
+/* Bloc biberon : 1) quantité préparée (la BabyBrezza ne donne que l'heure), 2) quantité bue. */
+function qtyGrid(d, act, id = "") {
+  const sugg = defaultBottle(d);
+  return `<div class="qty">${(d.settings.bottle_presets || [])
+    .map((ml) => `<button class="${ml === sugg ? "sugg" : ""}" data-act="${act}" data-id="${id}" data-v="${ml}">${ml}<small>ml</small></button>`)
     .join("")}</div>`;
+}
+
+function bottleBlock(p) {
+  const d = p.data;
+  const b = d.summary.bottles;
+  const pending = b.pending.map((id) => d.byId.get(id)).filter(Boolean).reverse();
+  const items = pending.map((e) => {
+    const when = `${fmt.time(e.ts)}${e.auto ? " · détecté" : ""}`;
+    if (!e.prepared || p.st.fixQty === e.id) {
+      return `<div class="bib-item">
+        <div class="bib-head">${bubble(TYPES.biberon.icon, TYPES.biberon.color, 38, 21)}
+          <span class="grow"><div class="t">Biberon de ${when}</div><div class="s">${e.prepared ? `Corriger les ${e.prepared} ml` : "Quelle quantité ?"}</div></span></div>
+        ${qtyGrid(d, "set-qty", e.id)}
+        <div class="links"><button data-act="edit" data-id="${e.id}">Modifier l'heure, le lieu…</button>${e.prepared ? `<button data-act="fix-qty" data-id="">Annuler</button>` : ""}</div>
+      </div>`;
+    }
+    const prepared = e.prepared;
+    const rests = [10, 20, 30, 50].filter((r) => r < prepared);
+    return `<div class="bib-item">
+      <div class="bib-head">${bubble(TYPES.biberon.icon, TYPES.biberon.color, 38, 21)}
+        <span class="grow"><div class="t">Biberon de ${when}</div><div class="s">Combien ${esc(d.baby.name)} a bu ?</div></span>
+        <button class="pill" data-act="fix-qty" data-id="${e.id}" title="Changer la quantité">${prepared} ml ${icon("mdi:pencil", "#90caf9", 15)}</button></div>
+      <div class="drink">
+        <button class="all" data-act="drink" data-id="${e.id}" data-v="all">Tout bu · ${prepared} ml</button>
+        ${rests.map((r) => `<button data-act="drink" data-id="${e.id}" data-v="r${r}">Reste ${r}</button>`).join("")}
+      </div>
+      ${
+        p.st.other === e.id
+          ? `<div class="other"><input type="number" inputmode="numeric" data-f="other-ml" placeholder="ml bus" min="0" max="${prepared * 2}"><button data-act="drink-val" data-id="${e.id}">OK</button></div>`
+          : ""
+      }
+      <div class="links"><button data-act="other" data-id="${e.id}">${p.st.other === e.id ? "Fermer" : "Autre quantité bue"}</button><button data-act="edit" data-id="${e.id}">Modifier</button></div>
+    </div>`;
+  });
+  const waitingQty = pending.some((e) => !e.prepared);
+  let fresh = "";
+  if (!waitingQty) {
+    if (!pending.length || p.st.newBottle) {
+      fresh = `<div class="bib-item"><div class="sub">Nouveau biberon · quantité préparée</div>${qtyGrid(d, "new-qty")}
+        <div class="links"><button data-act="new" data-v="biberon">Biberon d'avant, chez la nounou…</button>${pending.length ? `<button data-act="new-bottle">Fermer</button>` : ""}</div></div>`;
+    } else {
+      fresh = `<div class="links" style="margin:2px 4px 0"><button data-act="new-bottle">+ Nouveau biberon</button></div>`;
+    }
+  }
+  const last = b.last;
+  const lastText = last
+    ? `Dernier ${fmt.ago(last.ts)}${last.consumed !== null && last.consumed !== undefined ? ` · ${last.consumed} ml bus` : ""}${b.next_estimate ? ` · prochain vers ${fmt.time(b.next_estimate)}` : ""}`
+    : "Aucun biberon noté pour l'instant.";
+  return `<div class="card">
+    ${head(TYPES.biberon.icon, TYPES.biberon.color, "Biberons", `<button class="pill" data-act="tab" data-v="biberons" title="Aujourd'hui">${b.today_consumed} ml · ${b.today_count}×</button>`)}
+    <div class="small muted" style="margin:-4px 2px 12px">${lastText}</div>
+    <div class="bib">${items.join("")}${fresh}</div>
+  </div>`;
 }
 
 function viewToday(p) {
   const d = p.data;
   const s = d.summary;
-  const b = s.bottles;
   const sleeping = s.sleep.current;
   const actions = [
-    ["biberon", "🍼", "Biberon"],
-    ["repas", "🥄", "Repas"],
-    ["couche", "💧", "Couche"],
-    ["sommeil", sleeping ? "☀️" : "😴", sleeping ? "Réveil" : "Dodo"],
-    ["soin", "💊", "Soin"],
-    ["temperature", "🌡️", "Temp."],
-    ["reaction", "⚠️", "Réaction"],
-    ["plus", "➕", "Plus"],
+    ["repas", TYPES.repas.icon, "Repas"],
+    ["couche", TYPES.couche.icon, "Couche"],
+    ["sommeil", sleeping ? "mdi:weather-sunny" : TYPES.sommeil.icon, sleeping ? `Réveil · ${fmt.dur((Date.now() - new Date(sleeping.ts)) / MIN)}` : "Dodo"],
+    ["soin", TYPES.soin.icon, "Soin"],
+    ["temperature", TYPES.temperature.icon, "Temp."],
+    ["reaction", TYPES.reaction.icon, "Réaction"],
+    ["mesure", TYPES.mesure.icon, "Mesure"],
+    ["plus", "mdi:dots-horizontal", "Plus"],
   ];
   const actionHtml = actions
-    .map(([type, emoji, label]) => {
-      const c = (TYPES[type] || TYPES.note).color;
+    .map(([type, ic, label]) => {
+      const c = (TYPES[type] || { color: "#90caf9" }).color;
       const live = type === "sommeil" && sleeping;
-      return `<button class="action ${live ? "live" : ""}" style="--a-c:${c};--a-bg:${tint(c, 13)}" data-act="new" data-v="${type}">
-        <span class="e">${emoji}</span>${live ? `Réveil · ${fmt.dur((Date.now() - new Date(sleeping.ts)) / MIN)}` : label}</button>`;
+      return `<button class="action ${live ? "live" : ""}" data-act="new" data-v="${type}">${icon(ic, live ? "#fff" : c, 28)}<span>${label}</span></button>`;
     })
     .join("");
-  const last = b.last;
-  const todays = d.entries.filter((e) => dayKey(e.ts) === dayKey(new Date()) || (e.type === "sommeil" && (!e.end || dayKey(e.end) === dayKey(new Date()))));
+  const todays = d.entries.filter(
+    (e) => dayKey(e.ts) === dayKey(new Date()) || (e.type === "sommeil" && (!e.end || dayKey(e.end) === dayKey(new Date()))),
+  );
   const vit = d.settings.vitamin_d;
+  const tile = (ic, color, k, v, sub, act = "") =>
+    `<${act ? "button" : "div"} class="tile" ${act}>${bubble(ic, color, 36, 19)}<span class="grow"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="d ellipsis">${sub}</div>` : ""}</span></${act ? "button" : "div"}>`;
   const tiles = [
-    `<button class="tile" data-act="tab" data-v="biberons"><div class="k">🍼 Dernier biberon</div>
-      <div class="v">${last ? fmt.ago(last.ts).replace("il y a ", "") : "—"}</div>
-      <div class="d">${last ? `${fmt.time(last.ts)} · ${last.consumed ?? "?"}/${last.prepared ?? "?"} ml` : "aucun"}</div></button>`,
-    `<button class="tile" data-act="tab" data-v="biberons"><div class="k">🥛 Lait aujourd'hui</div>
-      <div class="v">${b.today_consumed} <small>ml</small></div>
-      <div class="d">${b.today_count} biberon${b.today_count > 1 ? "s" : ""}${b.pending.length ? ` · ${b.pending.length} à compléter` : ""}</div></button>`,
-    `<div class="tile"><div class="k">⏱️ Prochain (estimé)</div>
-      <div class="v">${b.next_estimate ? fmt.time(b.next_estimate) : "—"}</div>
-      <div class="d">${b.median_interval_min ? `toutes les ${fmt.dur(b.median_interval_min)} env.` : "pas assez de données"}</div></div>`,
-    `<button class="tile" data-act="tab" data-v="journal" data-type="couche"><div class="k">💧 Couches</div>
-      <div class="v">${s.diapers.today}</div>
-      <div class="d">${s.diapers.today_poo} selles${s.diapers.last_poo ? ` · dernières ${fmt.ago(s.diapers.last_poo.ts)}` : ""}</div></button>`,
-    `<div class="tile"><div class="k">😴 Sommeil</div>
-      <div class="v">${fmt.dur(s.today_sleep_min)}</div>
-      <div class="d">${sleeping ? `dort depuis ${fmt.time(sleeping.ts)}` : s.sleep.last ? `réveillé ${fmt.ago(s.sleep.last.end)}` : "aujourd'hui"}</div></div>`,
-    `<button class="tile" data-act="tab" data-v="aliments"><div class="k">🥄 Repas</div>
-      <div class="v">${s.today_meals}</div>
-      <div class="d">${s.new_today.length ? `★ ${s.new_today.map((id) => esc(foodName(d, id))).join(", ")}` : s.last_meal ? `dernier ${fmt.ago(s.last_meal.ts)}` : "pas encore"}</div></button>`,
-  ].join("");
-  const vitCard =
-    vit && !s.care.vitamin_d_today
-      ? `<div class="alert green row"><span class="grow">💊 <b>Vitamine D</b> pas encore notée aujourd'hui.</span><button class="btn" style="min-height:38px;padding:6px 14px" data-act="vitd">Donnée ✓</button></div>`
-      : "";
+    tile(TYPES.couche.icon, TYPES.couche.color, "Couches", `${s.diapers.today}`, `${s.diapers.today_poo} selles${s.diapers.last_poo ? ` · ${fmt.ago(s.diapers.last_poo.ts)}` : ""}`, 'data-act="tab" data-v="journal" data-type="couche"'),
+    tile(TYPES.sommeil.icon, TYPES.sommeil.color, "Sommeil", fmt.dur(s.today_sleep_min), sleeping ? `dort depuis ${fmt.time(sleeping.ts)}` : s.sleep.last ? `réveillé ${fmt.ago(s.sleep.last.end)}` : ""),
+    tile(TYPES.repas.icon, TYPES.repas.color, "Repas", `${s.today_meals}`, s.new_today.length ? `★ ${s.new_today.map((id) => esc(foodName(d, id))).join(", ")}` : s.last_meal ? `dernier ${fmt.ago(s.last_meal.ts)}` : "pas encore", 'data-act="tab" data-v="aliments"'),
+  ];
+  if (vit) {
+    tiles.push(
+      s.care.vitamin_d_today
+        ? tile("mdi:white-balance-sunny", TYPES.soin.color, "Vitamine D", "Donnée ✓", "")
+        : tile("mdi:white-balance-sunny", "#ffca28", "Vitamine D", "À donner", "toucher quand c'est fait", 'data-act="vitd"'),
+    );
+  }
   return `<div class="grid two">
     <div class="grid">
+      ${bottleBlock(p)}
       <div class="actions">${actionHtml}</div>
-      ${pendingCard(p)}
-      ${vitCard}
-      <div class="card"><h3>Aujourd'hui <span class="right muted small">${vit && s.care.vitamin_d_today ? "Vitamine D ✓" : ""}</span></h3><div class="tiles">${tiles}</div></div>
       ${observationBanner(p)}
       ${allergenDue(p)}
     </div>
-    <div class="card"><h3>Journée <span class="right"><button class="small" style="color:var(--cb-accent);font-weight:650" data-act="tab" data-v="journal">Tout le journal ›</button></span></h3>
-      ${dayStrip(todays)}
-      <div style="margin-top:6px">${
-        todays.length ? todays.map((e) => entryRow(d, e)).join("") : `<div class="empty">Rien de noté aujourd'hui pour l'instant.</div>`
-      }</div></div>
-  </div>`;
-}
-
-function viewBottles(p) {
-  const d = p.data;
-  const s = d.summary;
-  const n = p.st.bottleDays;
-  const series = s.series.slice(-n);
-  const past = series.slice(0, -1).filter((r) => r.bottles);
-  const avgDay = past.length ? Math.round(past.reduce((a, r) => a + r.consumed, 0) / past.length) : null;
-  const avgCount = past.length ? past.reduce((a, r) => a + r.bottles, 0) / past.length : null;
-  const known = d.entries.filter((e) => e.type === "biberon" && e.consumed !== null && Date.now() - new Date(e.ts) < n * DAY);
-  const avgBottle = known.length ? Math.round(known.reduce((a, e) => a + e.consumed, 0) / known.length) : null;
-  const left = known.length ? Math.round(known.reduce((a, e) => a + Math.max(0, (e.prepared || e.consumed) - e.consumed), 0) / known.length) : null;
-  const bottles = d.entries.filter((e) => e.type === "biberon").slice(0, 40);
-  const groups = groupByDay(bottles);
-  return `<div class="grid two">
     <div class="grid">
-      <div class="card">
-        <h3>🍼 Lait bu par jour</h3>
-        <div class="seg" style="margin-bottom:12px">${[7, 14, 30]
-          .map((k) => `<button class="${n === k ? "on" : ""}" data-act="bottle-days" data-v="${k}">${k} jours</button>`)
-          .join("")}</div>
-        ${bottleBars(series)}
-        <div class="tiny muted row wrap" style="margin-top:4px;gap:14px">
-          <span><span class="dot" style="background:${TYPES.biberon.color}"></span> bu</span>
-          <span><span class="dot" style="background:${tint(TYPES.biberon.color, 28)}"></span> resté dans le biberon</span>
-          <span>– – moyenne</span></div>
+      <div class="card">${head("mdi:calendar-today", "#90caf9", "Aujourd'hui")}<div class="tiles">${tiles.join("")}</div></div>
+      <div class="card">${head("mdi:timeline-clock-outline", "#90caf9", "Journée", `<button class="pill" data-act="tab" data-v="journal">Journal ›</button>`)}
+        ${dayStrip(todays)}
+        <div style="margin-top:6px">${todays.length ? todays.map((e) => entryRow(d, e)).join("") : `<div class="empty">Rien de noté aujourd'hui pour l'instant.</div>`}</div>
       </div>
-      <div class="card"><div class="tiles">
-        <div class="tile"><div class="k">Moyenne / jour</div><div class="v">${avgDay ?? "—"} <small>ml</small></div><div class="d">${n} derniers jours</div></div>
-        <div class="tile"><div class="k">Moyenne / biberon</div><div class="v">${avgBottle ?? "—"} <small>ml</small></div><div class="d">${left !== null ? `reste ${left} ml en moyenne` : ""}</div></div>
-        <div class="tile"><div class="k">Biberons / jour</div><div class="v">${avgCount !== null ? fmt.num(avgCount) : "—"}</div><div class="d">${s.bottles.median_interval_min ? `toutes les ${fmt.dur(s.bottles.median_interval_min)}` : ""}</div></div>
-        <div class="tile"><div class="k">Sur 24 h glissantes</div><div class="v">${s.bottles.last24} <small>ml</small></div><div class="d">${avgDay ? `${Math.round((s.bottles.last24 / avgDay) * 100)} % de la moyenne` : ""}</div></div>
-      </div></div>
-      <div class="card"><h3>🕒 Rythme · 7 jours</h3>${rhythmChart(d.entries)}
-        <div class="tiny muted row wrap" style="margin-top:4px;gap:14px">
-          <span><span class="dot" style="background:${TYPES.biberon.color}"></span> biberon</span>
-          <span><span class="dot" style="background:${TYPES.repas.color};border-radius:2px"></span> repas</span>
-          <span><span class="dot" style="background:${tint(TYPES.sommeil.color, 30)}"></span> sommeil</span></div></div>
-    </div>
-    <div class="card"><h3>Derniers biberons <span class="right"><button class="btn primary" style="min-height:36px;padding:6px 12px" data-act="new" data-v="biberon">+ Biberon</button></span></h3>
-      ${groups.length ? groups.map(([day, list]) => `<div class="day-head">${fmt.day(day)}<span class="muted">· ${list.reduce((a, e) => a + (e.consumed || 0), 0)} ml</span></div>${list.map((e) => entryRow(d, e)).join("")}`).join("") : `<div class="empty">Aucun biberon noté.</div>`}
     </div>
   </div>`;
 }
@@ -2186,6 +2239,54 @@ function groupByDay(entries) {
     groups.get(key).push(e);
   }
   return [...groups.entries()].map(([k, list]) => [new Date(`${k}T12:00:00`), list]);
+}
+
+function viewBottles(p) {
+  const d = p.data;
+  const s = d.summary;
+  const n = p.st.bottleDays;
+  const series = s.series.slice(-n);
+  const past = series.slice(0, -1).filter((r) => r.bottles);
+  const avgDay = past.length ? Math.round(past.reduce((a, r) => a + r.consumed, 0) / past.length) : null;
+  const avgCount = past.length ? past.reduce((a, r) => a + r.bottles, 0) / past.length : null;
+  const known = d.entries.filter((e) => e.type === "biberon" && e.consumed !== null && e.consumed !== undefined && Date.now() - new Date(e.ts) < n * DAY);
+  const avgBottle = known.length ? Math.round(known.reduce((a, e) => a + e.consumed, 0) / known.length) : null;
+  const left = known.length ? Math.round(known.reduce((a, e) => a + Math.max(0, (e.prepared || e.consumed) - e.consumed), 0) / known.length) : null;
+  const groups = groupByDay(d.entries.filter((e) => e.type === "biberon").slice(0, 40));
+  const stat = (ic, k, v, sub) =>
+    `<div class="tile">${bubble(ic, TYPES.biberon.color, 36, 19)}<span class="grow"><div class="k">${k}</div><div class="v">${v}</div>${sub ? `<div class="d">${sub}</div>` : ""}</span></div>`;
+  return `<div class="grid two">
+    <div class="grid">
+      <div class="card">
+        ${head("mdi:chart-bar", TYPES.biberon.color, "Lait bu par jour")}
+        <div class="seg" style="margin-bottom:12px">${[7, 14, 30]
+          .map((k) => `<button class="${n === k ? "on" : ""}" data-act="bottle-days" data-v="${k}">${k} jours</button>`)
+          .join("")}</div>
+        ${bottleBars(series)}
+        <div class="legend"><span><span class="dot" style="background:${TYPES.biberon.color}"></span> bu</span>
+          <span><span class="dot" style="background:${tint(TYPES.biberon.color, 30)}"></span> resté dans le biberon</span><span>– – moyenne</span></div>
+      </div>
+      <div class="card"><div class="tiles">
+        ${stat("mdi:cup-water", "Moyenne / jour", `${avgDay ?? "—"} <small>ml</small>`, `${n} derniers jours`)}
+        ${stat(TYPES.biberon.icon, "Moyenne / biberon", `${avgBottle ?? "—"} <small>ml</small>`, left !== null ? `reste ${left} ml en moyenne` : "")}
+        ${stat("mdi:counter", "Biberons / jour", avgCount !== null ? fmt.num(avgCount) : "—", s.bottles.median_interval_min ? `toutes les ${fmt.dur(s.bottles.median_interval_min)}` : "")}
+        ${stat("mdi:clock-outline", "Sur 24 h", `${s.bottles.last24} <small>ml</small>`, avgDay ? `${Math.round((s.bottles.last24 / avgDay) * 100)} % de la moyenne` : "")}
+      </div></div>
+      <div class="card">${head("mdi:timeline-clock-outline", "#90caf9", "Rythme · 7 jours")}${rhythmChart(d.entries)}
+        <div class="legend"><span><span class="dot" style="background:${TYPES.biberon.color}"></span> biberon</span>
+          <span><span class="dot" style="background:${TYPES.repas.color};border-radius:2px"></span> repas</span>
+          <span><span class="dot" style="background:${tint(TYPES.sommeil.color, 40)}"></span> sommeil</span></div></div>
+    </div>
+    <div class="card">${head(TYPES.biberon.icon, TYPES.biberon.color, "Derniers biberons", `<button class="pill" data-act="new" data-v="biberon">+ Biberon</button>`)}
+      ${
+        groups.length
+          ? groups
+              .map(([day, list]) => `<div class="day-head">${fmt.day(day)}<span class="muted">· ${list.reduce((a, e) => a + (e.consumed || 0), 0)} ml</span></div>${list.map((e) => entryRow(d, e)).join("")}`)
+              .join("")
+          : `<div class="empty">Aucun biberon noté.</div>`
+      }
+    </div>
+  </div>`;
 }
 
 const FOOD_FILTERS = {
@@ -2223,7 +2324,7 @@ function foodRow(p, food) {
       <div class="s">${st.exposures ? `${st.exposures}× · dernière ${fmt.ago(st.last)}` : "jamais goûté"}${st.override ? " · statut forcé" : ""}</div></span>
     ${st.exposures ? `<span class="dots" style="--dc:${meta.color}">${dots}</span>` : ""}
     ${mood ? `<span>${mood}</span>` : ""}
-    <span class="badge" style="--b-bg:${tint(meta.color, 18)};--b-fg:${meta.color}">${meta.short}</span>
+    <span class="badge" style="--b-bg:${tint(meta.color, 20)};--b-fg:${meta.color}">${meta.short}</span>
   </button>`;
 }
 
@@ -2256,26 +2357,28 @@ function viewFoods(p) {
     })
     .join("");
   const firstMeal = d.entries.filter((e) => e.type === "repas").slice(-1)[0];
+  const stat = (ic, color, k, v, sub) =>
+    `<div class="tile">${bubble(ic, color, 36, 19)}<span class="grow"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${sub}</div></span></div>`;
   return `<div class="grid two">
     <div class="grid">
       <div class="actions" style="grid-template-columns:repeat(3,1fr)">
-        <button class="action" style="--a-c:${TYPES.repas.color};--a-bg:${tint(TYPES.repas.color, 13)}" data-act="new" data-v="repas"><span class="e">🥄</span>Repas</button>
-        <button class="action" style="--a-c:${TYPES.reaction.color};--a-bg:${tint(TYPES.reaction.color, 13)}" data-act="new" data-v="reaction"><span class="e">⚠️</span>Réaction</button>
-        <button class="action" style="--a-c:#64748b;--a-bg:${tint("#64748b", 13)}" data-act="report"><span class="e">📄</span>Rapport</button>
+        <button class="action" data-act="new" data-v="repas">${icon(TYPES.repas.icon, TYPES.repas.color, 28)}<span>Repas</span></button>
+        <button class="action" data-act="new" data-v="reaction">${icon(TYPES.reaction.icon, TYPES.reaction.color, 28)}<span>Réaction</span></button>
+        <button class="action" data-act="report">${icon("mdi:file-document-outline", "#90caf9", 28)}<span>Rapport</span></button>
       </div>
       ${observationBanner(p)}
-      <div class="card"><h3>🧪 Allergènes majeurs <span class="right muted small">${Object.values(s.allergens).filter((a) => a.status !== "jamais").length}/14 testés</span></h3>
+      <div class="card">${head("mdi:shield-alert-outline", "#ffca28", "Allergènes majeurs", `${Object.values(s.allergens).filter((a) => a.status !== "jamais").length}/14 testés`)}
         <div class="allergens">${allergens}</div>
-        <div class="hint tiny muted" style="margin-top:10px">Statut d'après les aliments qui contiennent l'allergène. Toucher pour filtrer la liste.</div></div>
+        <div class="tiny muted" style="margin-top:10px">Statut d'après les aliments qui contiennent l'allergène. Toucher pour filtrer la liste.</div></div>
       <div class="card"><div class="tiles">
-        <div class="tile"><div class="k">Aliments goûtés</div><div class="v">${s.counts.tested}</div><div class="d">${firstMeal ? `depuis le ${fmt.dateShort(firstMeal.ts)}` : "pas encore commencé"}</div></div>
-        <div class="tile"><div class="k">Bien tolérés</div><div class="v">${Object.values(s.foods).filter((f) => f.status === "tolere").length}</div><div class="d">≥ ${d.settings.tolerance_exposures} prises sans réaction</div></div>
-        <div class="tile"><div class="k">Réactions</div><div class="v">${s.counts.reactions}</div><div class="d">${counts.reaction} aliment(s) concerné(s)</div></div>
+        ${stat("mdi:food-apple-outline", TYPES.repas.color, "Aliments goûtés", s.counts.tested, firstMeal ? `depuis le ${fmt.dateShort(firstMeal.ts)}` : "pas encore commencé")}
+        ${stat("mdi:check-decagram-outline", "#66bb6a", "Bien tolérés", Object.values(s.foods).filter((f) => f.status === "tolere").length, `≥ ${d.settings.tolerance_exposures} prises sans réaction`)}
+        ${stat(TYPES.reaction.icon, TYPES.reaction.color, "Réactions", s.counts.reactions, `${counts.reaction} aliment(s) concerné(s)`)}
       </div></div>
     </div>
     <div class="card">
       <div class="row" style="margin-bottom:10px"><input class="search grow" type="search" data-f="food-search" placeholder="Rechercher un aliment" value="${esc(p.st.foodSearch)}">
-        <button class="btn" data-act="food-add" title="Ajouter un aliment">+</button></div>
+        <button class="round" data-act="food-add" title="Ajouter un aliment">${icon("mdi:plus", "#fff", 22)}</button></div>
       <div class="scroll-x" style="margin-bottom:6px">${Object.entries(FOOD_FILTERS)
         .map(([k, label]) => `<button class="chip ${p.st.foodFilter === k ? "on" : ""}" data-act="food-filter" data-v="${k}">${label} <span style="opacity:.7">${counts[k]}</span></button>`)
         .join("")}${p.st.allergen ? `<button class="chip on" style="--chip-color:${TYPES.reaction.color}" data-act="allergen" data-v="${p.st.allergen}">${d.allergens[p.st.allergen].emoji} ✕</button>` : ""}</div>
@@ -2291,7 +2394,7 @@ function viewHealth(p) {
   const points = s.growth.filter((g) => g[m]);
   const last = points[points.length - 1];
   const units = { weight: "kg", length: "cm", head: "cm" };
-  const names = { weight: "Poids", length: "Taille", head: "Périmètre crânien" };
+  const names = { weight: "Poids", length: "Taille", head: "Crâne" };
   const extra = p.healthExtra || [];
   const temps = extra.filter((e) => e.type === "temperature").slice(0, 6);
   const reactions = extra.filter((e) => e.type === "reaction");
@@ -2302,11 +2405,12 @@ function viewHealth(p) {
     const day = new Date(today.getTime() - (13 - i) * DAY);
     return `<span class="${vitDays.has(dayKey(day)) ? "ok" : ""}" title="${fmt.dateShort(day)}">${day.getDate()}</span>`;
   }).join("");
+  const plus = (type, extraAttr = "") => `<button class="pill" data-act="new" data-v="${type}" ${extraAttr}>+ Ajouter</button>`;
   return `<div class="grid two">
-    <div class="card span2-no">
-      <h3>📈 Croissance <span class="right"><button class="btn primary" style="min-height:36px;padding:6px 12px" data-act="new" data-v="mesure">+ Mesure</button></span></h3>
+    <div class="card">
+      ${head("mdi:chart-bell-curve-cumulative", TYPES.mesure.color, "Croissance", plus("mesure"))}
       <div class="seg" style="margin-bottom:10px">${Object.entries(names)
-        .map(([k, label]) => `<button class="${m === k ? "on" : ""}" data-act="growth" data-v="${k}">${k === "head" ? "Crâne" : label}</button>`)
+        .map(([k, label]) => `<button class="${m === k ? "on" : ""}" data-act="growth" data-v="${k}">${label}</button>`)
         .join("")}</div>
       ${growthChart(d.curves, points, m, s.age.months_float)}
       <div style="margin-top:10px" class="small">${
@@ -2314,31 +2418,39 @@ function viewHealth(p) {
           ? `Dernière mesure : <b>${fmt.num(last[m], 3)} ${units[m]}</b> le ${fmt.date(last.ts)} · <b>${last[`${m}_p`] !== null ? `${fmt.num(last[`${m}_p`], 0)}ᵉ percentile` : "hors courbe"}</b> (OMS, ${d.baby.sex === "girl" ? "fille" : "garçon"})`
           : `<span class="muted">Aucune mesure : notez celles du carnet de santé (poids, taille, périmètre crânien) pour voir la courbe.</span>`
       }</div>
-      ${points.length > 1 ? `<div style="margin-top:6px">${points
-        .slice(-4)
-        .reverse()
-        .map((g) => `<button class="list-item" data-act="edit" data-id="${g.id}"><span class="grow small">${fmt.date(g.ts)}</span><b>${fmt.num(g[m], 3)} ${units[m]}</b><span class="muted small">P${fmt.num(g[`${m}_p`], 0)}</span></button>`)
-        .join("")}</div>` : ""}
+      ${
+        points.length > 1
+          ? `<div style="margin-top:6px">${points
+              .slice(-4)
+              .reverse()
+              .map((g) => `<button class="list-item" data-act="edit" data-id="${g.id}"><span class="grow small">${fmt.date(g.ts)}</span><b>${fmt.num(g[m], 3)} ${units[m]}</b><span class="muted small">P${fmt.num(g[`${m}_p`], 0)}</span></button>`)
+              .join("")}</div>`
+          : ""
+      }
     </div>
     <div class="grid">
-      ${d.settings.vitamin_d ? `<div class="card"><h3>💊 Vitamine D · 14 jours <span class="right">${s.care.vitamin_d_today ? `<span class="badge" style="--b-bg:${tint(TYPES.soin.color, 20)}">✓ aujourd'hui</span>` : `<button class="btn" style="min-height:34px;padding:4px 12px" data-act="vitd">Donnée ✓</button>`}</span></h3><div class="vitd">${vit}</div></div>` : ""}
-      <div class="card"><h3>💊 Médicaments <span class="right"><button class="btn" style="min-height:34px;padding:4px 12px" data-act="new" data-v="soin">+ Soin</button></span></h3>
+      ${
+        d.settings.vitamin_d
+          ? `<div class="card">${head("mdi:white-balance-sunny", "#ffca28", "Vitamine D · 14 jours", s.care.vitamin_d_today ? `<span class="badge" style="--b-bg:${tint(TYPES.soin.color, 25)}">✓ aujourd'hui</span>` : `<button class="pill" data-act="vitd">Donnée ✓</button>`)}<div class="vitd">${vit}</div></div>`
+          : ""
+      }
+      <div class="card">${head(TYPES.soin.icon, TYPES.soin.color, "Médicaments", plus("soin"))}
         ${
           s.care.medicines.length
             ? s.care.medicines
                 .map(
-                  (m) => `<div class="list-item"><span class="ico" style="--i-bg:${tint(TYPES.soin.color, 16)}">💊</span>
-                <span class="grow"><div class="t">${esc(m.name)}</div><div class="s">dernière prise ${fmt.ago(m.last)} (${fmt.time(m.last)})${m.dose ? ` · ${esc(m.dose)}` : ""} · ${m.count_24h}× sur 24 h</div></span>
-                <button class="btn" style="min-height:36px;padding:4px 12px" data-act="medicine" data-v="${esc(m.name)}">+ Prise</button></div>`,
+                  (med) => `<div class="list-item">${bubble(TYPES.soin.icon, TYPES.soin.color, 40, 21)}
+                <span class="grow"><div class="t">${esc(med.name)}</div><div class="s">dernière prise ${fmt.ago(med.last)} (${fmt.time(med.last)})${med.dose ? ` · ${esc(med.dose)}` : ""} · ${med.count_24h}× sur 24 h</div></span>
+                <button class="pill" data-act="medicine" data-v="${esc(med.name)}">+ Prise</button></div>`,
                 )
                 .join("")
             : `<div class="empty">Aucun médicament noté.</div>`
         }</div>
-      <div class="card"><h3>🌡️ Températures <span class="right"><button class="btn" style="min-height:34px;padding:4px 12px" data-act="new" data-v="temperature">+</button></span></h3>
+      <div class="card">${head(TYPES.temperature.icon, TYPES.temperature.color, "Températures", plus("temperature"))}
         ${temps.length ? temps.map((e) => entryRow(d, e, { showDay: true })).join("") : `<div class="empty">Aucune prise de température.</div>`}</div>
-      <div class="card"><h3>⚠️ Réactions <span class="right muted small">${reactions.length}</span></h3>
+      <div class="card">${head(TYPES.reaction.icon, TYPES.reaction.color, "Réactions", `${reactions.length}`)}
         ${reactions.length ? reactions.map((e) => entryRow(d, e, { showDay: true })).join("") : `<div class="empty">Aucune réaction notée.</div>`}</div>
-      <div class="card"><h3>⭐ Grandes premières <span class="right"><button class="btn" style="min-height:34px;padding:4px 12px" data-act="new" data-v="note" data-milestone="1">+</button></span></h3>
+      <div class="card">${head("mdi:star-outline", "#ffd54f", "Grandes premières", plus("note", 'data-milestone="1"'))}
         ${milestones.length ? milestones.map((e) => entryRow(d, e, { showDay: true })).join("") : `<div class="empty">Premier sourire, première dent… à noter ici.</div>`}</div>
     </div>
   </div>`;
@@ -2350,7 +2462,7 @@ function viewJournal(p) {
   const all = [...d.entries, ...p.older].filter((e) => !type || e.type === type);
   const groups = groupByDay(all);
   const filters = Object.entries(TYPES)
-    .map(([k, t]) => `<button class="chip ${type === k ? "on" : ""}" style="--chip-color:${t.color}" data-act="journal-type" data-v="${k}">${t.emoji} ${t.label}</button>`)
+    .map(([k, t]) => `<button class="chip ${type === k ? "on" : ""}" style="--chip-color:${t.color}" data-act="journal-type" data-v="${k}">${icon(t.icon, type === k ? "#0b1530" : t.color, 17)} ${t.label}</button>`)
     .join("");
   return `<div class="grid">
     <div class="scroll-x"><button class="chip ${!type ? "on" : ""}" data-act="journal-type" data-v="">Tout</button>${filters}</div>
@@ -2358,13 +2470,13 @@ function viewJournal(p) {
       ${groups.length ? groups.map(([day, list]) => `<div class="day-head">${fmt.day(day)}<span class="muted">· ${list.length}</span></div>${list.map((e) => entryRow(d, e)).join("")}`).join("") : `<div class="empty">Rien à afficher.</div>`}
       ${p.noMore ? `<div class="empty small">Début du carnet.</div>` : `<button class="more" data-act="older">Charger les 30 jours précédents</button>`}
     </div>
-    <div class="card"><h3>📦 Données</h3>
-      <div class="hint small muted" style="margin-bottom:10px">Tout est stocké dans Home Assistant (et donc dans ses sauvegardes). Rien ne part dans le cloud.</div>
+    <div class="card">${head("mdi:database-outline", "#90caf9", "Données")}
+      <div class="small muted" style="margin-bottom:10px">Tout est stocké dans Home Assistant (et donc dans ses sauvegardes). Rien ne part dans le cloud.</div>
       <div class="chips">
-        <button class="chip" data-act="export-csv">⬇️ Tableau CSV</button>
-        <button class="chip" data-act="export-json">⬇️ Sauvegarde JSON</button>
-        ${d.user.is_admin ? `<button class="chip" data-act="import">⬆️ Importer une sauvegarde</button>` : ""}
-        <button class="chip" data-act="report">📄 Rapport pour le médecin</button>
+        <button class="chip" data-act="export-csv">${icon("mdi:table-arrow-down", "#90caf9", 18)} Tableau CSV</button>
+        <button class="chip" data-act="export-json">${icon("mdi:content-save-outline", "#90caf9", 18)} Sauvegarde JSON</button>
+        ${d.user.is_admin ? `<button class="chip" data-act="import">${icon("mdi:upload-outline", "#90caf9", 18)} Importer</button>` : ""}
+        <button class="chip" data-act="report">${icon("mdi:file-document-outline", "#90caf9", 18)} Rapport pour le médecin</button>
       </div></div>
   </div>`;
 }
@@ -2637,7 +2749,7 @@ class ReportSheet {
   }
 
   title() {
-    return "<span>📄</span>Rapport pour le médecin";
+    return `${bubble("mdi:file-document-outline", "#90caf9", 38, 21)}Rapport pour le médecin`;
   }
 
   body() {
@@ -2757,14 +2869,14 @@ function importJson(client) {
 }
 
 /* ===== panel.js ===== */
-/* Panneau latéral « bébé » et carte Lovelace. */
+/* Panneau latéral « bébé » et carte Lovelace, au style de mobile-glass. */
 
 const TABS = [
-  ["accueil", "🏠", "Aujourd'hui"],
-  ["biberons", "🍼", "Biberons"],
-  ["aliments", "🥕", "Diversif."],
-  ["sante", "📈", "Santé"],
-  ["journal", "📖", "Journal"],
+  ["accueil", "mdi:baby-face-outline", "Aujourd'hui"],
+  ["biberons", "mdi:baby-bottle-outline", "Biberons"],
+  ["aliments", "mdi:food-apple-outline", "Diversification"],
+  ["sante", "mdi:chart-bell-curve-cumulative", "Santé"],
+  ["journal", "mdi:notebook-outline", "Journal"],
 ];
 
 function navigate(path) {
@@ -2784,13 +2896,41 @@ function store(key, value) {
 
 /* Actions communes au panneau et à la carte. */
 const quick = {
-  async drink(ctx, id, how) {
+  async drink(ctx, id, how, value = null) {
+    const b = ctx.client.data.byId.get(id);
+    if (!b || !b.prepared) return;
+    const prepared = b.prepared;
+    let consumed = value;
+    if (how === "all") consumed = prepared;
+    if (how && how.startsWith("r")) consumed = Math.max(prepared - Number(how.slice(1)), 0);
+    if (consumed === null || Number.isNaN(consumed)) return;
+    await ctx.client.saveEntry({ id, consumed });
+    toast(`🍼 ${consumed} ml bus sur ${prepared}`, { label: "Annuler", run: () => ctx.client.saveEntry({ id, consumed: null }) });
+  },
+  async setQty(ctx, id, ml) {
     const b = ctx.client.data.byId.get(id);
     if (!b) return;
-    const prepared = b.prepared || 0;
-    const consumed = { all: prepared, l30: Math.max(prepared - 30, 0), half: Math.round(prepared / 2) }[how];
-    await ctx.client.saveEntry({ id, consumed });
-    toast(`🍼 ${consumed} ml bus`, { label: "Annuler", run: () => ctx.client.saveEntry({ id, consumed: null }) });
+    const before = b.prepared ?? null;
+    await ctx.client.saveEntry({ id, prepared: ml });
+    toast(`🍼 Biberon de ${ml} ml`, { label: "Annuler", run: () => ctx.client.saveEntry({ id, prepared: before }) });
+  },
+  async newBottle(ctx, ml) {
+    const d = ctx.client.data;
+    // Un biberon détecté il y a moins d'1 h sans quantité : c'est celui-là qu'on prépare.
+    const detected = d.summary.bottles.pending
+      .map((id) => d.byId.get(id))
+      .find((e) => e && !e.prepared && Date.now() - new Date(e.ts) < HOUR);
+    if (detected) return quick.setQty(ctx, detected.id, ml);
+    const entry = await ctx.client.saveEntry({
+      type: "biberon",
+      ts: new Date().toISOString(),
+      prepared: ml,
+      consumed: null,
+      milk: (d.settings.milks || [])[0] || null,
+      place: (d.settings.places || [])[0] || null,
+    });
+    toast(`🍼 Biberon de ${ml} ml noté`, { label: "Annuler", run: () => ctx.client.deleteEntry(entry.id) });
+    return entry;
   },
   async sleep(ctx) {
     const current = ctx.client.data.summary.sleep.current;
@@ -2819,27 +2959,70 @@ const quick = {
   },
 };
 
+/* Gestes du bloc biberon, partagés par le panneau et la carte (host = élément qui a .st, .data, .ctx). */
+async function bottleAct(host, act, el) {
+  const id = el.dataset.id;
+  const v = el.dataset.v;
+  switch (act) {
+    case "new-qty":
+      host.st.newBottle = false;
+      await quick.newBottle(host.ctx, Number(v));
+      return true;
+    case "set-qty":
+      host.st.fixQty = null;
+      await quick.setQty(host.ctx, id, Number(v));
+      return true;
+    case "fix-qty":
+      host.st.fixQty = id || null;
+      host.render();
+      return true;
+    case "drink":
+      host.st.other = null;
+      await quick.drink(host.ctx, id, v);
+      return true;
+    case "other":
+      host.st.other = host.st.other === id ? null : id;
+      host.render();
+      if (host.st.other) host.shadowRoot.querySelector('[data-f="other-ml"]')?.focus();
+      return true;
+    case "drink-val": {
+      const input = host.shadowRoot.querySelector('[data-f="other-ml"]');
+      const val = parseInt(input?.value, 10);
+      if (Number.isNaN(val)) {
+        toast("Indiquez la quantité bue en ml");
+        return true;
+      }
+      host.st.other = null;
+      await quick.drink(host.ctx, id, null, val);
+      return true;
+    }
+    case "new-bottle":
+      host.st.newBottle = !host.st.newBottle;
+      host.render();
+      return true;
+    default:
+      return false;
+  }
+}
+
 class ChooserSheet {
   constructor(ctx) {
     this.ctx = ctx;
   }
   title() {
-    return "<span>+</span>Noter autre chose";
+    return `${icon("mdi:dots-horizontal", "#90caf9", 24)}Noter autre chose`;
   }
   body() {
     const items = [
-      ["mesure", "📏", "Mesure", "poids, taille, périmètre crânien"],
-      ["note", "📝", "Note", "ce qui s'est passé"],
-      ["jalon", "⭐", "Grande première", "sourire, dent, retournement…"],
-      ["temperature", "🌡️", "Température", ""],
-      ["reaction", "⚠️", "Réaction", "allergie ou intolérance suspectée"],
-      ["settings", "⚙️", "Réglages", "quantités, laits, lieux, observation…"],
+      ["note", "mdi:note-text-outline", TYPES.note.color, "Note", "ce qui s'est passé"],
+      ["jalon", "mdi:star-outline", "#ffd54f", "Grande première", "sourire, dent, retournement…"],
+      ["biberon", TYPES.biberon.icon, TYPES.biberon.color, "Biberon détaillé", "heure passée, chez la nounou, note"],
+      ["settings", "mdi:cog-outline", "#90caf9", "Réglages", "quantités, laits, lieux, observation, bouton 🏠"],
     ];
     return items
       .map(
-        ([k, e, t, s]) => `<button class="list-item" data-act="pick-type" data-v="${k}">
-        <span class="ico" style="--i-bg:${tint((TYPES[k] || TYPES.note).color, 16)}">${e}</span>
-        <span class="grow"><div class="t">${t}</div>${s ? `<div class="s">${s}</div>` : ""}</span><span class="muted">›</span></button>`,
+        ([k, ic, c, t, s]) => `<button class="list-item" data-act="pick-type" data-v="${k}">
+        ${bubble(ic, c, 40, 21)}<span class="grow"><div class="t">${t}</div><div class="s">${s}</div></span><span class="muted">›</span></button>`,
       )
       .join("");
   }
@@ -2872,6 +3055,9 @@ class CarnetBebePanel extends HTMLElement {
       allergen: null,
       growth: "weight",
       journalType: "",
+      fixQty: null,
+      other: null,
+      newBottle: false,
     };
     if (!TABS.some(([k]) => k === this.st.tab)) this.st.tab = "accueil";
     this.older = [];
@@ -2882,7 +3068,6 @@ class CarnetBebePanel extends HTMLElement {
   set hass(hass) {
     const first = !this._hass;
     this._hass = hass;
-    if (this._menu) this._menu.hass = hass;
     if (this.client) this.client.hass = hass;
     if (first) this._init();
   }
@@ -2893,7 +3078,6 @@ class CarnetBebePanel extends HTMLElement {
 
   set narrow(value) {
     this._narrow = value;
-    if (this._menu) this._menu.narrow = value;
   }
 
   set panel(value) {
@@ -2929,35 +3113,31 @@ class CarnetBebePanel extends HTMLElement {
   async _init() {
     const params = new URLSearchParams(location.search);
     if (params.get("tab") && TABS.some(([k]) => k === params.get("tab"))) this.st.tab = params.get("tab");
-    this.shadowRoot.innerHTML = `<style>${PANEL_CSS}</style>
-      <div class="top"><span class="menu"></span><button class="icon-btn back" data-act="back" aria-label="Retour" hidden>‹</button><span class="title"></span>
-        <button class="icon-btn" data-act="settings" aria-label="Réglages">⚙️</button></div>
-      <main></main>
-      <nav class="tabs"><div class="in">${TABS.map(
-        ([k, e, label]) => `<button data-act="tab" data-v="${k}"><span class="e">${e}</span>${label}</button>`,
-      ).join("")}</div></nav>`;
-    this.$main = this.shadowRoot.querySelector("main");
-    // Retour à la page d'avant (ex. mobile-glass en mode kiosque, où la barre latérale est masquée)
-    if (history.length > 1) this.shadowRoot.querySelector(".back").hidden = false;
-    this.$title = this.shadowRoot.querySelector(".title");
-    if (customElements.get("ha-menu-button")) {
-      this._menu = document.createElement("ha-menu-button");
-      this._menu.hass = this._hass;
-      this._menu.narrow = this._narrow;
-      this.shadowRoot.querySelector(".menu").appendChild(this._menu);
-    }
+    this.shadowRoot.innerHTML = `<style>${PANEL_CSS}</style><div class="page-bg"></div>
+      <main><div class="hero-slot"></div><div class="view"><div class="empty">Chargement…</div></div></main>
+      <nav class="dock"><div class="in">
+        <button data-act="home" aria-label="Retour au dashboard">${icon("mdi:home", "currentColor", 26)}</button>
+        <span class="sep"></span>
+        ${TABS.map(([k, ic, label]) => `<button data-act="tab" data-v="${k}" aria-label="${label}" title="${label}">${icon(ic, "currentColor", 26)}</button>`).join("")}
+      </div></nav>`;
+    this.$main = this.shadowRoot.querySelector(".view");
+    this.$hero = this.shadowRoot.querySelector(".hero-slot");
     this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
     this.shadowRoot.addEventListener("input", (ev) => this._input(ev));
-    this.$main.innerHTML = `<div class="empty">Chargement…</div>`;
+    this.shadowRoot.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && ev.target.dataset?.f === "other-ml") {
+        this.shadowRoot.querySelector('[data-act="drink-val"]')?.click();
+      }
+    });
     let babies = [];
     try {
       babies = await CarnetClient.babies(this._hass);
     } catch (err) {
-      this.$main.innerHTML = `<div class="error">Le carnet ne répond pas (${esc(err.message || err)}).</div>`;
+      this.$main.innerHTML = `<div class="card error">Le carnet ne répond pas (${esc(err.message || err)}).</div>`;
       return;
     }
     if (!babies.length) {
-      this.$main.innerHTML = `<div class="error">Aucun bébé configuré.<br><br>Ajoutez-le dans Paramètres → Appareils et services → Ajouter une intégration → « Carnet de bébé ».</div>`;
+      this.$main.innerHTML = `<div class="card error">Aucun bébé configuré.<br><br>Ajoutez-le dans Paramètres → Appareils et services → Ajouter une intégration → « Carnet de bébé ».</div>`;
       return;
     }
     this.babies = babies;
@@ -2970,7 +3150,7 @@ class CarnetBebePanel extends HTMLElement {
   _listen() {
     this._off = this.client.on((data, change) => {
       if (!data) {
-        this.$main.innerHTML = `<div class="error">Chargement impossible : ${esc(this.client.error?.message || "erreur")}</div>`;
+        this.$main.innerHTML = `<div class="card error">Chargement impossible : ${esc(this.client.error?.message || "erreur")}</div>`;
         return;
       }
       if (change) {
@@ -2979,7 +3159,7 @@ class CarnetBebePanel extends HTMLElement {
         const me = this._hass.user?.name;
         if (change.by && change.by !== me && ["add", "update"].includes(change.action)) {
           const entry = data.byId.get(change.id);
-          if (entry) toast(`${change.by} : ${TYPES[entry.type]?.emoji || ""} ${entryTitle(data, entry)}`);
+          if (entry) toast(`${change.by} : ${entryTitle(data, entry)}`);
         }
       }
       this.render();
@@ -2988,8 +3168,26 @@ class CarnetBebePanel extends HTMLElement {
 
   _softRender() {
     const active = this.shadowRoot.activeElement;
-    if (active && ["INPUT", "TEXTAREA"].includes(active.tagName)) return;
+    if (active && ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName)) return;
     if (this.data) this.render();
+  }
+
+  hero() {
+    const d = this.data;
+    const tab = TABS.find(([k]) => k === this.st.tab);
+    const date = new Date().toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+    const name =
+      this.babies.length > 1
+        ? `<select data-f="baby">${this.babies
+            .map((b) => `<option value="${b.entry_id}" ${b.entry_id === this.client.entryId ? "selected" : ""}>${esc(b.name)}</option>`)
+            .join("")}</select>`
+        : esc(d.baby.name);
+    return `<div class="card hero">
+      ${bubble(tab[1], TYPES.biberon.color, 48, 26)}
+      <span class="grow"><div class="date">${esc(date)}</div><div class="name">${name}</div></span>
+      <span class="pill">${icon("mdi:cake-variant-outline", "#ffb74d", 17)}${fmt.age(d.summary.age)}</span>
+      <button class="round" data-act="settings" aria-label="Réglages">${icon("mdi:cog-outline", "#cfd8ff", 22)}</button>
+    </div>`;
   }
 
   render() {
@@ -2998,17 +3196,11 @@ class CarnetBebePanel extends HTMLElement {
     const tab = this.st.tab;
     const active = this.shadowRoot.activeElement;
     const focus = active?.dataset?.f ? { f: active.dataset.f, pos: active.selectionStart } : null;
-    const switcher =
-      this.babies.length > 1
-        ? `<select data-f="baby" style="font:inherit;font-weight:700;border:0;background:none;color:inherit">${this.babies
-            .map((b) => `<option value="${b.entry_id}" ${b.entry_id === this.client.entryId ? "selected" : ""}>${esc(b.name)}</option>`)
-            .join("")}</select>`
-        : esc(d.baby.name);
-    this.$title.innerHTML = `${switcher}<span class="age">${fmt.age(d.summary.age)}</span>`;
-    this.shadowRoot.querySelectorAll("nav.tabs button").forEach((b) => b.classList.toggle("on", b.dataset.v === tab));
-    if (tab === "sante" && !this.healthExtra) this._loadHealth();
     if (this.st.foodFilter === null) this.st.foodFilter = d.summary.counts.tested ? "tested" : "all";
+    this.shadowRoot.querySelectorAll('nav.dock [data-act="tab"]').forEach((b) => b.classList.toggle("on", b.dataset.v === tab));
+    if (tab === "sante" && !this.healthExtra) this._loadHealth();
     const view = { accueil: viewToday, biberons: viewBottles, aliments: viewFoods, sante: viewHealth, journal: viewJournal }[tab];
+    this.$hero.innerHTML = this.hero();
     this.$main.innerHTML = view(this);
     if (focus) {
       const el = this.shadowRoot.querySelector(`[data-f="${focus.f}"]`);
@@ -3047,7 +3239,10 @@ class CarnetBebePanel extends HTMLElement {
 
   async _refreshOlder() {
     if (!this._olderStart) return;
-    const res = await this.client.entries({ start: this._olderStart.toISOString(), end: new Date(new Date(this.data.entries_since).getTime() - 1000).toISOString() });
+    const res = await this.client.entries({
+      start: this._olderStart.toISOString(),
+      end: new Date(new Date(this.data.entries_since).getTime() - 1000).toISOString(),
+    });
     this.older = res.entries;
     this.render();
   }
@@ -3080,21 +3275,23 @@ class CarnetBebePanel extends HTMLElement {
 
   async _click(ev) {
     const el = ev.target.closest("[data-act]");
-    if (!el || !this.data && el.dataset.act !== "tab") return;
+    if (!el) return;
     const act = el.dataset.act;
     const v = el.dataset.v;
+    if (act === "home") {
+      navigate(this.data?.settings?.home_path || "/");
+      return;
+    }
+    if (!this.data && act !== "tab") return;
     const ctx = this.ctx;
     try {
+      if (await bottleAct(this, act, el)) return;
       switch (act) {
-        case "back":
-          history.back();
-          break;
         case "tab":
           this.st.tab = v;
           store("tab", v);
           if (el.dataset.type !== undefined) this.st.journalType = el.dataset.type;
           this.render();
-          this.$main.scrollIntoView?.({ block: "start" });
           window.scrollTo?.(0, 0);
           break;
         case "new":
@@ -3107,9 +3304,6 @@ class CarnetBebePanel extends HTMLElement {
           if (entry) openEntry(ctx, entry);
           break;
         }
-        case "drink":
-          await quick.drink(ctx, el.dataset.id, v);
-          break;
         case "vitd":
           await quick.vitaminD(ctx);
           break;
@@ -3117,7 +3311,7 @@ class CarnetBebePanel extends HTMLElement {
           quick.giveAllergen(ctx, v);
           break;
         case "settings":
-          if (this.data) CarnetSheet.open(new SettingsForm(ctx));
+          CarnetSheet.open(new SettingsForm(ctx));
           break;
         case "bottle-days":
           this.st.bottleDays = Number(v);
@@ -3176,26 +3370,18 @@ class CarnetBebePanel extends HTMLElement {
 
 if (!customElements.get("carnet-bebe-panel")) customElements.define("carnet-bebe-panel", CarnetBebePanel);
 
-/* Carte compacte pour les dashboards : custom:carnet-bebe-card */
+/* Carte pour les dashboards : custom:carnet-bebe-card (même bloc biberon que le panneau). */
 const CARD_CSS = `
-  ${BASE_CSS}
-  ha-card, .fallback { display: block; padding: 14px; overflow: hidden; }
-  .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
-  .head .n { font-size: 17px; font-weight: 700; }
-  .head .a { font-size: 13px; color: var(--cb-muted); }
-  .head .open { margin-left: auto; color: var(--cb-accent); font-weight: 650; font-size: 14px; padding: 6px 2px; }
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .stat { background: var(--cb-chip); border-radius: 12px; padding: 8px 10px; text-align: left; width: 100%; }
-  .stat .k { font-size: 11.5px; color: var(--cb-muted); font-weight: 600; }
-  .stat .v { font-size: 17px; font-weight: 750; font-variant-numeric: tabular-nums; }
-  .stat .d { font-size: 11.5px; color: var(--cb-muted); }
-  .q { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
-  .q button { min-height: 40px; border-radius: 10px; background: var(--cb-card); font-weight: 700; font-size: 13px; border: 1px solid ${tint(TYPES.biberon.color, 35)}; }
-  .acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
-  .acts button { min-height: 52px; border-radius: 14px; background: var(--a-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; font-weight: 650; gap: 2px; }
-  .acts button .e { font-size: 22px; line-height: 1; }
-  .acts button.live { background: ${TYPES.sommeil.color}; color: #fff; }
-  .line { margin-top: 10px; font-size: 13px; }
+  ${PANEL_CSS}
+  :host { display: block; min-height: 0; background: none; }
+  .wrap { display: grid; gap: 10px; }
+  .card-head { display: flex; align-items: center; gap: 10px; }
+  .card-head .n { font-size: 17px; font-weight: 800; }
+  .card-head .a { font-size: 13px; color: var(--cb-muted); }
+  .card-head .open { margin-left: auto; }
+  .mini-acts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .mini-acts .action { height: 64px; border-radius: 18px; font-size: 12px; }
+  .line { font-size: 13px; color: var(--cb-muted); padding: 0 4px; }
 `;
 
 class CarnetBebeCard extends HTMLElement {
@@ -3206,6 +3392,7 @@ class CarnetBebeCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    this.st = { fixQty: null, other: null, newBottle: false };
   }
 
   setConfig(config) {
@@ -3214,7 +3401,7 @@ class CarnetBebeCard extends HTMLElement {
   }
 
   getCardSize() {
-    return 4;
+    return 5;
   }
 
   getGridOptions() {
@@ -3232,10 +3419,17 @@ class CarnetBebeCard extends HTMLElement {
     return { client: this.client, hass: this._hass };
   }
 
+  get data() {
+    return this.client?.data;
+  }
+
   connectedCallback() {
     if (this.client && !this._off) this._off = this.client.on(() => this.render());
     clearInterval(this._tick);
-    this._tick = setInterval(() => this.render(), 30000);
+    this._tick = setInterval(() => {
+      const active = this.shadowRoot.activeElement;
+      if (!active || active.tagName !== "INPUT") this.render();
+    }, 30000);
   }
 
   disconnectedCallback() {
@@ -3247,65 +3441,53 @@ class CarnetBebeCard extends HTMLElement {
   }
 
   async _init() {
-    const Card = customElements.get("ha-card") ? "ha-card" : "div";
-    this.shadowRoot.innerHTML = `<style>${CARD_CSS}</style><${Card} class="${Card === "div" ? "fallback card" : ""}"><div class="c"><div class="empty">Chargement…</div></div></${Card}>`;
+    this.shadowRoot.innerHTML = `<style>${CARD_CSS}</style><div class="c"><div class="card empty">Chargement…</div></div>`;
     this.$c = this.shadowRoot.querySelector(".c");
     this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
     try {
       const babies = await CarnetClient.babies(this._hass);
       const entryId = this.config?.entry_id || babies[0]?.entry_id;
       if (!entryId) {
-        this.$c.innerHTML = `<div class="empty">Aucun bébé configuré.</div>`;
+        this.$c.innerHTML = `<div class="card empty">Aucun bébé configuré.</div>`;
         return;
       }
       this.client = CarnetClient.get(this._hass, entryId);
       if (this.isConnected) this._off = this.client.on(() => this.render());
     } catch (err) {
-      this.$c.innerHTML = `<div class="empty">Carnet indisponible.</div>`;
+      this.$c.innerHTML = `<div class="card empty">Carnet indisponible.</div>`;
     }
   }
 
   render() {
-    const d = this.client?.data;
+    const d = this.data;
     if (!d || !this.$c) return;
     const s = d.summary;
-    const b = s.bottles;
-    const last = b.last;
     const sleeping = s.sleep.current;
-    const pending = b.pending.map((id) => d.byId.get(id)).filter(Boolean)[0];
     const obs = s.observation.foods;
-    const due = Object.entries(s.allergens).filter(([, a]) => a.due);
     const acts = [
-      ["biberon", "🍼", "Biberon"],
-      ["repas", "🥄", "Repas"],
-      ["couche", "💧", "Couche"],
-      ["sommeil", sleeping ? "☀️" : "😴", sleeping ? fmt.dur((Date.now() - new Date(sleeping.ts)) / MIN) : "Dodo"],
+      ["repas", TYPES.repas.icon, "Repas"],
+      ["couche", TYPES.couche.icon, "Couche"],
+      ["sommeil", sleeping ? "mdi:weather-sunny" : TYPES.sommeil.icon, sleeping ? fmt.dur((Date.now() - new Date(sleeping.ts)) / MIN) : "Dodo"],
+      ["open", "mdi:arrow-right", "Carnet"],
     ];
-    this.$c.innerHTML = `
-      <div class="head"><span class="n">${esc(d.baby.name)}</span><span class="a">${fmt.age(s.age)}</span>
-        <button class="open" data-act="open">Ouvrir ›</button></div>
-      ${
-        pending
-          ? `<div class="alert blue" style="margin-bottom:10px"><b>🍼 ${fmt.time(pending.ts)} · ${pending.prepared} ml</b> : combien ${esc(d.baby.name)} a bu ?
-          <div class="q"><button data-act="drink" data-id="${pending.id}" data-v="all">Tout</button><button data-act="drink" data-id="${pending.id}" data-v="l30">−30</button>
-          <button data-act="drink" data-id="${pending.id}" data-v="half">½</button><button data-act="edit" data-id="${pending.id}">…</button></div></div>`
-          : ""
-      }
-      <div class="stats">
-        <div class="stat"><div class="k">Dernier biberon</div><div class="v">${last ? fmt.ago(last.ts).replace("il y a ", "") : "—"}</div><div class="d">${last ? `${fmt.time(last.ts)} · ${last.consumed ?? "?"} ml` : ""}</div></div>
-        <div class="stat"><div class="k">Aujourd'hui</div><div class="v">${b.today_consumed} ml</div><div class="d">${b.today_count} biberon${b.today_count > 1 ? "s" : ""}</div></div>
-        <div class="stat"><div class="k">Prochain</div><div class="v">${b.next_estimate ? fmt.time(b.next_estimate) : "—"}</div><div class="d">estimation</div></div>
-      </div>
-      ${obs.length ? `<div class="line">🔍 <b>${obs.map((id) => esc(foodName(d, id))).join(", ")}</b> en observation jusqu'à ${fmt.weekday(s.observation.until)}</div>` : ""}
-      ${due.length ? `<div class="line">🔁 À redonner : ${due.map(([k, a]) => `${d.allergens[k].emoji} ${a.days_since} j`).join(" · ")}</div>` : ""}
-      ${d.settings.vitamin_d && !s.care.vitamin_d_today && new Date().getHours() >= 12 ? `<div class="line">💊 Vitamine D pas encore notée · <button style="color:var(--cb-accent);font-weight:650" data-act="vitd">Donnée ✓</button></div>` : ""}
+    this.$c.innerHTML = `<div class="wrap">
+      ${bottleBlock(this).replace(
+        '<div class="card">',
+        `<div class="card"><div class="card-head" style="margin-bottom:10px"><span class="n">${esc(d.baby.name)}</span><span class="a">${fmt.age(s.age)}</span></div>`,
+      )}
+      ${obs.length ? `<div class="line">${icon("mdi:eye-outline", "#ffca28", 16)} <b>${obs.map((id) => esc(foodName(d, id))).join(", ")}</b> en observation jusqu'à ${fmt.weekday(s.observation.until)}</div>` : ""}
       ${
         this.config.show_actions
-          ? `<div class="acts">${acts
-              .map(([t, e, l]) => `<button class="${t === "sommeil" && sleeping ? "live" : ""}" style="--a-bg:${tint(TYPES[t].color, 13)}" data-act="new" data-v="${t}"><span class="e">${e}</span>${l}</button>`)
+          ? `<div class="mini-acts">${acts
+              .map(([t, ic, l]) => {
+                const live = t === "sommeil" && sleeping;
+                const color = (TYPES[t] || { color: "#90caf9" }).color;
+                return `<button class="action ${live ? "live" : ""}" data-act="${t === "open" ? "open" : "new"}" data-v="${t}">${icon(ic, live ? "#fff" : color, 24)}<span>${l}</span></button>`;
+              })
               .join("")}</div>`
           : ""
-      }`;
+      }
+    </div>`;
   }
 
   async _click(ev) {
@@ -3315,21 +3497,17 @@ class CarnetBebeCard extends HTMLElement {
     const ctx = this.ctx;
     const v = el.dataset.v;
     try {
+      if (await bottleAct(this, el.dataset.act, el)) return;
       switch (el.dataset.act) {
         case "open":
+        case "tab":
           navigate("/carnet-bebe");
-          break;
-        case "drink":
-          await quick.drink(ctx, el.dataset.id, v);
           break;
         case "edit": {
           const entry = this.client.data.byId.get(el.dataset.id);
           if (entry) openEntry(ctx, entry);
           break;
         }
-        case "vitd":
-          await quick.vitaminD(ctx);
-          break;
         case "new":
           if (v === "sommeil") await quick.sleep(ctx);
           else openEntry(ctx, v);
@@ -3349,7 +3527,7 @@ if (!customElements.get("carnet-bebe-card")) {
   window.customCards.push({
     type: "carnet-bebe-card",
     name: "Carnet de bébé",
-    description: "Dernier biberon, lait du jour, observation en cours et saisie rapide.",
+    description: "Biberon en deux appuis (quantité puis quantité bue), observation en cours et saisie rapide.",
     preview: false,
   });
 }

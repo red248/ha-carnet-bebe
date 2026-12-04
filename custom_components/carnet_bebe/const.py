@@ -110,5 +110,6 @@ DEFAULT_SETTINGS: Final = {
     "tolerance_exposures": 3,
     "allergen_reminder_days": 7,
     "vitamin_d": True,
+    "home_path": "/",
     "medicines": [],
 }

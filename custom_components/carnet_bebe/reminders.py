@@ -31,6 +31,27 @@ PREFIX = "CARNET"
 RESCHEDULE_WINDOW = timedelta(hours=3)
 
 
+def parse_amounts(text: str | None, prepared: int | None) -> tuple[int | None, int | None]:
+    """(préparé, bu) d'après une réponse libre.
+
+    Quantité préparée inconnue : « 150 120 » = 150 préparés, 120 bus ; « 150 » = 150, tout bu ;
+    « 150 reste 30 » = 150 préparés, 120 bus. Quantité connue : voir parse_reply.
+    """
+    if not text:
+        return prepared, None
+    if prepared:
+        return prepared, parse_reply(text, prepared)
+    numbers = [int(n) for n in re.findall(r"\d+", text)]
+    if not numbers:
+        return None, None
+    first = numbers[0]
+    if len(numbers) == 1:
+        return first, first
+    if re.search(r"\b(reste|restait|left)\b", text.lower()):
+        return first, max(first - numbers[1], 0)
+    return first, numbers[1]
+
+
 def parse_reply(text: str | None, prepared: int | None) -> int | None:
     """Quantité bue d'après une réponse libre : « 150 », « reste 40 », « tout »."""
     if not text:
@@ -101,12 +122,7 @@ class Reminders:
 
     @staticmethod
     def _wants_prompt(e: dict) -> bool:
-        return (
-            e["type"] == T_BOTTLE
-            and e.get("consumed") is None
-            and bool(e.get("prepared"))
-            and not e.get("notified")
-        )
+        return e["type"] == T_BOTTLE and e.get("consumed") is None and not e.get("notified")
 
     @callback
     def _schedule(self, entry_id: str, delay: timedelta) -> None:
@@ -163,8 +179,11 @@ class Reminders:
         if bottle is None or not self._wants_prompt(bottle):
             return
         name = self.entry.title
-        prepared = int(bottle["prepared"])
         when = dt_util.as_local(datetime.fromisoformat(bottle["ts"])).strftime("%H:%M")
+        if not bottle.get("prepared"):
+            await self._send_unknown_prompt(entry_id, name, when)
+            return
+        prepared = int(bottle["prepared"])
         if self._fr:
             title = f"🍼 Combien {name} a bu ?"
             message = f"Biberon de {prepared} ml préparé à {when}."
@@ -198,6 +217,46 @@ class Reminders:
                     "url": f"/{PANEL_URL}",
                     "clickAction": f"/{PANEL_URL}",
                     "actions": actions,
+                },
+            }
+        )
+
+    async def _send_unknown_prompt(self, entry_id: str, name: str, when: str) -> None:
+        """Biberon détecté sans quantité : une réponse libre « préparé bu »."""
+        if self._fr:
+            title = f"🍼 Biberon de {when}"
+            message = f"Quelle quantité et combien {name} a bu ?"
+            reply, button, placeholder = (
+                "Répondre",
+                "Valider",
+                "150 120 (préparé bu), ou 150 si tout bu",
+            )
+            open_label = "Ouvrir le carnet"
+        else:
+            title = f"🍼 Bottle at {when}"
+            message = f"How much was prepared, and how much did {name} drink?"
+            reply, button, placeholder = "Reply", "OK", "150 120 (prepared drunk), or 150 if all"
+            open_label = "Open the log"
+        self.store.set_internal(entry_id, "notified", True)
+        await self._notify(
+            {
+                "title": title,
+                "message": message,
+                "data": {
+                    "tag": self._bottle_tag(entry_id),
+                    "group": "carnet_bebe",
+                    "url": f"/{PANEL_URL}",
+                    "clickAction": f"/{PANEL_URL}",
+                    "actions": [
+                        {
+                            "action": self._action(entry_id, "txt"),
+                            "title": reply,
+                            "behavior": "textInput",
+                            "textInputButtonTitle": button,
+                            "textInputPlaceholder": placeholder,
+                        },
+                        {"action": "URI", "title": open_label, "uri": f"/{PANEL_URL}"},
+                    ],
                 },
             }
         )
@@ -250,15 +309,17 @@ class Reminders:
         if bottle is None or bottle.get("consumed") is not None:
             self.hass.async_create_task(self._clear(self._bottle_tag(target)))
             return
-        prepared = bottle.get("prepared") or 0
-        consumed = {
-            "all": prepared,
-            "l30": max(prepared - 30, 0),
-            "half": round(prepared / 2),
-        }.get(choice)
+        prepared = bottle.get("prepared") or None
+        consumed = None
+        if prepared:
+            consumed = {
+                "all": prepared,
+                "l30": max(prepared - 30, 0),
+                "half": round(prepared / 2),
+            }.get(choice)
         if choice == "txt":
-            consumed = parse_reply(event.data.get("reply_text"), prepared)
+            prepared, consumed = parse_amounts(event.data.get("reply_text"), prepared)
         if consumed is None:
             _LOGGER.info("Réponse non comprise : %s", event.data.get("reply_text"))
             return
-        self.store.update_entry(target, {"consumed": consumed}, user)
+        self.store.update_entry(target, {"prepared": prepared, "consumed": consumed}, user)

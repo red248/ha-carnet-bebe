@@ -45,6 +45,13 @@ completer_biberon:
     id:
       selector:
         text:
+    prepare:
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: 10
+          unit_of_measurement: mL
     bu:
       selector:
         number:

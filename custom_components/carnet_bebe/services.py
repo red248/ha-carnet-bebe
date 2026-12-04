@@ -115,15 +115,19 @@ def async_setup_services(hass: HomeAssistant) -> None:
         )
         if bottle is None or bottle["type"] != T_BOTTLE:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_bottle")
-        prepared = bottle.get("prepared") or 0
+        prepared = call.data.get("prepare", bottle.get("prepared"))
         if "bu" in call.data:
             consumed = call.data["bu"]
+        elif prepared is None:
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_amount")
         elif "reste" in call.data:
             consumed = max(prepared - call.data["reste"], 0)
         else:
             consumed = prepared
-        store.update_entry(bottle["id"], {"consumed": consumed}, await _user(hass, call))
-        return {"id": bottle["id"], "bu": consumed}
+        store.update_entry(
+            bottle["id"], {"prepared": prepared, "consumed": consumed}, await _user(hass, call)
+        )
+        return {"id": bottle["id"], "prepare": prepared, "bu": consumed}
 
     async def ajouter_repas(call: ServiceCall) -> ServiceResponse:
         items = [
@@ -299,6 +303,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             {
                 vol.Optional(ATTR_ENTRY): cv.string,
                 vol.Optional("id"): cv.string,
+                vol.Optional("prepare"): ml,
                 vol.Exclusive("bu", "quantite"): ml,
                 vol.Exclusive("reste", "quantite"): ml,
             }

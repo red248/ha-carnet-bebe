@@ -54,6 +54,13 @@ SERVICES = {
                 ("Identifiant", "Vide = dernier biberon à compléter."),
                 ("ID", "Empty = last bottle to complete."),
             ),
+            "prepare": t(
+                (
+                    "Préparé",
+                    "Quantité préparée, si elle n'est pas encore connue (biberon détecté).",
+                ),
+                ("Prepared", "Prepared amount, when not known yet (detected bottle)."),
+            ),
             "bu": t(("Bu", "Quantité bue."), ("Drunk", "Amount drunk.")),
             "reste": t(
                 ("Reste", "Quantité restée dans le biberon."),
@@ -414,6 +421,14 @@ def build(lang):
                 )
             },
             "no_bottle": {"message": L(t("Aucun biberon à compléter.", "No bottle to complete."))},
+            "no_amount": {
+                "message": L(
+                    t(
+                        "Quantité préparée inconnue : indiquez « prepare » ou « bu ».",
+                        "Prepared amount unknown: give “prepare” or “bu”.",
+                    )
+                )
+            },
             "not_sleeping": {"message": L(t("Aucun sommeil en cours.", "No sleep in progress."))},
             "no_entry_id": {"message": L(t("Entrée introuvable.", "Entry not found."))},
             "invalid": {"message": L(t("Donnée refusée : {error}", "Rejected: {error}"))},

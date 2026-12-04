@@ -16,8 +16,9 @@ from custom_components.carnet_bebe.const import (
     CONF_VITD_TIME,
     DOMAIN,
 )
-from custom_components.carnet_bebe.reminders import parse_reply
+from custom_components.carnet_bebe.reminders import parse_amounts, parse_reply
 from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
 
 SENSOR = "sensor.prise_babybrezza_puissance"
@@ -44,7 +45,7 @@ async def test_machine_detection(
     found = bottles(setup_entry)
     assert len(found) == 1
     assert found[0]["auto"] is True
-    assert found[0]["prepared"] == 180  # quantité habituelle (aucun biberon avant)
+    assert found[0]["prepared"] is None  # seule l'heure est enregistrée
     assert found[0]["consumed"] is None
     freezer.tick(timedelta(minutes=10))
     hass.states.async_set(SENSOR, "100")
@@ -149,6 +150,11 @@ def test_parse_reply() -> None:
     assert parse_reply("Tout", 210) == 210
     assert parse_reply("bof", 210) is None
     assert parse_reply("", 210) is None
+    assert parse_amounts("150 120", None) == (150, 120)
+    assert parse_amounts("150", None) == (150, 150)
+    assert parse_amounts("150 reste 30", None) == (150, 120)
+    assert parse_amounts("reste 40", 210) == (210, 170)
+    assert parse_amounts("bof", None) == (None, None)
 
 
 @pytest.mark.parametrize(
@@ -194,10 +200,10 @@ async def test_default_delay_and_manual_completion(
 
 
 @pytest.mark.parametrize("entry_options", [{CONF_MACHINE_SENSOR: SENSOR}])
-async def test_detected_bottle_follows_last_amount(
+async def test_detected_bottle_time_only(
     hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
 ) -> None:
-    """Bébé malade : le biberon détecté reprend la quantité du dernier biberon noté."""
+    """Le biberon détecté n'a que l'heure ; la quantité se donne ensuite (action ou panneau)."""
     await hass.services.async_call(
         DOMAIN, "ajouter_biberon", {"prepare": 90, "bu": 80}, blocking=True
     )
@@ -205,6 +211,48 @@ async def test_detected_bottle_follows_last_amount(
     hass.states.async_set(SENSOR, "100")
     hass.states.async_set(SENSOR, "250")
     await hass.async_block_till_done()
-    assert [b["prepared"] for b in bottles(setup_entry)] == [90, 90]
+    detected = next(b for b in bottles(setup_entry) if b.get("auto"))
+    assert detected["prepared"] is None
+    assert hass.states.get("binary_sensor.leo_biberon_a_completer").state == "on"
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "completer_biberon", {}, blocking=True)
+    await hass.services.async_call(
+        DOMAIN, "completer_biberon", {"prepare": 150, "reste": 20}, blocking=True
+    )
+    done = setup_entry.runtime_data.store.entries[detected["id"]]
+    assert (done["prepared"], done["consumed"]) == (150, 130)
+    # la quantité proposée dans le formulaire suit toujours le dernier biberon
+    assert setup_entry.runtime_data.store.default_bottle_ml() == 150
     setup_entry.runtime_data.store.save_settings({"bottle_follow_last": False})
     assert setup_entry.runtime_data.store.default_bottle_ml() == 180
+
+
+@pytest.mark.parametrize(
+    "entry_options",
+    [{CONF_NOTIFY: ["mobile_app_papa"], CONF_MACHINE_SENSOR: SENSOR}],
+)
+async def test_prompt_without_amount(
+    hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Biberon détecté non complété au bout d'1 h : préparé et bu en une seule réponse."""
+    papa = async_mock_service(hass, "notify", "mobile_app_papa")
+    hass.states.async_set(SENSOR, "100")
+    hass.states.async_set(SENSOR, "250")
+    await hass.async_block_till_done()
+    bottle = bottles(setup_entry)[0]
+    freezer.tick(timedelta(minutes=61))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(papa) == 1
+    data = papa[0].data
+    assert data["message"] == "Quelle quantité et combien Léo a bu ?"
+    actions = data["data"]["actions"]
+    assert actions[0]["behavior"] == "textInput"
+    assert actions[1] == {"action": "URI", "title": "Ouvrir le carnet", "uri": "/carnet-bebe"}
+    hass.bus.async_fire(
+        "mobile_app_notification_action", {"action": actions[0]["action"], "reply_text": "150 120"}
+    )
+    await hass.async_block_till_done()
+    done = setup_entry.runtime_data.store.entries[bottle["id"]]
+    assert (done["prepared"], done["consumed"]) == (150, 120)
+    assert papa[-1].data["message"] == "clear_notification"

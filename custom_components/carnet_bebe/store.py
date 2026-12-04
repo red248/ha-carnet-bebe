@@ -157,6 +157,9 @@ SETTINGS_SCHEMA = vol.Schema(
         vol.Optional("tolerance_exposures"): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),
         vol.Optional("allergen_reminder_days"): vol.All(vol.Coerce(int), vol.Range(min=0, max=60)),
         vol.Optional("vitamin_d"): bool,
+        vol.Optional("home_path"): vol.All(
+            str, vol.Strip, vol.Match(r"^/[^\s]*$"), vol.Length(max=120)
+        ),
         vol.Optional("medicines"): vol.All(
             [vol.All(str, vol.Strip, vol.Length(min=1, max=60))], vol.Length(max=20)
         ),

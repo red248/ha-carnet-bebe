@@ -244,6 +244,10 @@
           "name": "ID",
           "description": "Empty = last bottle to complete."
         },
+        "prepare": {
+          "name": "Prepared",
+          "description": "Prepared amount, when not known yet (detected bottle)."
+        },
         "bu": {
           "name": "Drunk",
           "description": "Amount drunk."
@@ -520,6 +524,9 @@
     },
     "no_bottle": {
       "message": "No bottle to complete."
+    },
+    "no_amount": {
+      "message": "Prepared amount unknown: give “prepare” or “bu”."
     },
     "not_sleeping": {
       "message": "No sleep in progress."
