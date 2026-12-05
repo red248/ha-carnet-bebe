@@ -180,7 +180,10 @@ function qtyGrid(d, act, id = "") {
 function bottleBlock(p) {
   const d = p.data;
   const b = d.summary.bottles;
-  const pending = b.pending.map((id) => d.byId.get(id)).filter(Boolean).reverse();
+  const allPending = b.pending.map((id) => d.byId.get(id)).filter(Boolean).reverse();
+  // Les 2 plus récents d'abord ; une nuit non remplie ne doit pas encombrer l'écran.
+  const hidden = p.st.allPending ? 0 : Math.max(0, allPending.length - 2);
+  const pending = hidden ? allPending.slice(0, 2) : allPending;
   const items = pending.map((e) => {
     const when = `${fmt.time(e.ts)}${e.auto ? " · détecté" : ""}`;
     if (!e.prepared || p.st.fixQty === e.id) {
@@ -209,6 +212,11 @@ function bottleBlock(p) {
       <div class="links"><button data-act="other" data-id="${e.id}">${p.st.other === e.id ? "Fermer" : "Autre quantité bue"}</button><button data-act="edit" data-id="${e.id}">Modifier</button></div>
     </div>`;
   });
+  if (hidden) {
+    items.unshift(`<div class="links" style="margin:0 4px"><button data-act="all-pending">+ ${hidden} biberon${hidden > 1 ? "s" : ""} plus ancien${hidden > 1 ? "s" : ""} à compléter</button></div>`);
+  } else if (p.st.allPending && allPending.length > 2) {
+    items.unshift(`<div class="links" style="margin:0 4px"><button data-act="all-pending">Masquer les plus anciens</button></div>`);
+  }
   const waitingQty = pending.some((e) => !e.prepared);
   let fresh = "";
   if (!waitingQty) {

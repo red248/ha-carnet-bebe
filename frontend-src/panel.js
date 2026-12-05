@@ -129,6 +129,10 @@ async function bottleAct(host, act, el) {
       host.st.newBottle = !host.st.newBottle;
       host.render();
       return true;
+    case "all-pending":
+      host.st.allPending = !host.st.allPending;
+      host.render();
+      return true;
     default:
       return false;
   }
@@ -187,6 +191,7 @@ class CarnetBebePanel extends HTMLElement {
       fixQty: null,
       other: null,
       newBottle: false,
+      allPending: false,
     };
     if (!TABS.some(([k]) => k === this.st.tab)) this.st.tab = "accueil";
     this.older = [];
@@ -521,7 +526,7 @@ class CarnetBebeCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this.st = { fixQty: null, other: null, newBottle: false };
+    this.st = { fixQty: null, other: null, newBottle: false, allPending: false };
   }
 
   setConfig(config) {
