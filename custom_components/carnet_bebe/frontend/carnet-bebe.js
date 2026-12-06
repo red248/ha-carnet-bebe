@@ -3,7 +3,7 @@
 /* ===== core.js ===== */
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.3.2";
+const CB_VERSION = "0.3.3";
 
 /* Couleurs reprises de mobile-glass (tuile Biberons rose, chauffage orange, eau turquoise…). */
 const TYPES = {
@@ -594,7 +594,12 @@ const SHEET_CSS = `
   .seg button.on { background: rgba(100,170,255,.22); color: #fff; box-shadow: inset 0 0 0 1px rgba(100,170,255,.45); }
   .seg-days { position: relative; }
   .seg-days button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; font-size: 13.5px; white-space: nowrap; min-width: 0; }
-  .date-hidden { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+  .seg-days .seg-other { position: relative; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    min-height: 40px; border-radius: 12px; font-weight: 700; font-size: 13.5px; color: var(--cb-muted); white-space: nowrap; overflow: hidden; }
+  .seg-days .seg-other.on { background: rgba(100,170,255,.22); color: #fff; box-shadow: inset 0 0 0 1px rgba(100,170,255,.45); }
+  /* vrai champ date, transparent, posé sur la case : le toucher de l'utilisateur ouvre le calendrier d'iOS */
+  .seg-days .date-native { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0;
+    opacity: 0.011; font-size: 16px; background: transparent; color: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; z-index: 1; }
   .sel { display: grid; gap: 10px; margin-bottom: 14px; }
   .sel-item { background: rgba(8,14,30,.4); border-radius: 18px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.10); }
   .sel-item .top { display: flex; align-items: center; gap: 8px; }
@@ -1415,19 +1420,19 @@ class MealForm extends BaseForm {
     }
     if (act === "day") {
       this.day = el.dataset.v;
-      this.pickDate = false;
       return true;
     }
-    if (act === "day-other") {
-      // Ouvre directement le calendrier du téléphone ; sinon, affiche un champ date sous la barre.
-      const input = el.parentElement.querySelector(".date-hidden");
-      try {
-        input.showPicker();
-        return false;
-      } catch (err) {
-        this.pickDate = !this.pickDate;
-        return true;
+    if (act === "date-native") {
+      // Sur iPhone, le toucher sur le champ date (transparent) ouvre lui-même le calendrier.
+      // Sur ordinateur, un clic sur un champ date ne l'ouvre pas : on le demande.
+      if (!matchMedia("(pointer: coarse)").matches) {
+        try {
+          el.showPicker();
+        } catch (err) {
+          /* navigateur sans showPicker : le champ reste utilisable au clavier */
+        }
       }
+      return false;
     }
     const picked = this.picker.handle(act, el);
     if (picked !== null) return picked;
@@ -1451,12 +1456,10 @@ class MealForm extends BaseForm {
       this.picker.search = value;
       return "picker";
     }
-    if (field === "meal_day" && value) {
+    if (field === "meal_day" && /^\d{4}-\d{2}-\d{2}$/.test(value || "") && value !== this.day) {
+      // iOS n'envoie pas toujours « change » : on prend aussi « input ».
       this.day = value;
-      if (committed) {
-        this.pickDate = false;
-        return true;
-      }
+      return true;
     }
     return false;
   }
@@ -1475,13 +1478,9 @@ class MealForm extends BaseForm {
           .join("")}</div>
         <div class="seg seg-days" style="margin-top:10px">${days
           .map((k, i) => `<button class="${this.day === k ? "on" : ""}" data-act="day" data-v="${k}">${labels[i]}</button>`)
-          .join("")}<button class="${other ? "on" : ""}" data-act="day-other" aria-label="Autre date">${cal(other)} ${other ? fmt.dateShort(`${this.day}T12:00:00`) : "Autre"}</button>
-          <input type="date" class="date-hidden" data-f="meal_day" value="${this.day}" max="${days[0]}" min="${this.data.baby.birth_date}" tabindex="-1" aria-hidden="true"></div>
-        ${
-          this.pickDate
-            ? `<input type="date" data-f="meal_day" value="${this.day}" max="${days[0]}" min="${this.data.baby.birth_date}" style="margin-top:10px">`
-            : ""
-        }</div>`;
+          .join("")}<span class="seg-other ${other ? "on" : ""}">${cal(other)} ${other ? fmt.dateShort(`${this.day}T12:00:00`) : "Autre"}
+            <input type="date" class="date-native" data-f="meal_day" data-act="date-native" value="${this.day}" max="${days[0]}" min="${this.data.baby.birth_date}" aria-label="Autre date"></span></div>
+        </div>`;
   }
 
   async save() {

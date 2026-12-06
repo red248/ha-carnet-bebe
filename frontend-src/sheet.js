@@ -53,7 +53,12 @@ const SHEET_CSS = `
   .seg button.on { background: rgba(100,170,255,.22); color: #fff; box-shadow: inset 0 0 0 1px rgba(100,170,255,.45); }
   .seg-days { position: relative; }
   .seg-days button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; font-size: 13.5px; white-space: nowrap; min-width: 0; }
-  .date-hidden { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+  .seg-days .seg-other { position: relative; flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    min-height: 40px; border-radius: 12px; font-weight: 700; font-size: 13.5px; color: var(--cb-muted); white-space: nowrap; overflow: hidden; }
+  .seg-days .seg-other.on { background: rgba(100,170,255,.22); color: #fff; box-shadow: inset 0 0 0 1px rgba(100,170,255,.45); }
+  /* vrai champ date, transparent, posé sur la case : le toucher de l'utilisateur ouvre le calendrier d'iOS */
+  .seg-days .date-native { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0;
+    opacity: 0.011; font-size: 16px; background: transparent; color: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; z-index: 1; }
   .sel { display: grid; gap: 10px; margin-bottom: 14px; }
   .sel-item { background: rgba(8,14,30,.4); border-radius: 18px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.10); }
   .sel-item .top { display: flex; align-items: center; gap: 8px; }
