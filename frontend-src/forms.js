@@ -436,8 +436,15 @@ class MealForm extends BaseForm {
       return true;
     }
     if (act === "day-other") {
-      this.pickDate = !this.pickDate;
-      return true;
+      // Ouvre directement le calendrier du téléphone ; sinon, affiche un champ date sous la barre.
+      const input = el.parentElement.querySelector(".date-hidden");
+      try {
+        input.showPicker();
+        return false;
+      } catch (err) {
+        this.pickDate = !this.pickDate;
+        return true;
+      }
     }
     const picked = this.picker.handle(act, el);
     if (picked !== null) return picked;
@@ -476,21 +483,20 @@ class MealForm extends BaseForm {
     const slots = Object.keys(MEAL_SLOTS).filter((k) => enabled.includes(k) || k === this.slot);
     const today = startOfDay(new Date());
     const days = [0, 1, 2].map((i) => dayKey(new Date(today.getTime() - i * DAY)));
-    if (!days.includes(this.day)) days.push(this.day);
-    const dayLabel = (k) => {
-      const i = days.indexOf(k);
-      return i === 0 ? "Aujourd'hui" : i === 1 ? "Hier" : fmt.dateShort(`${k}T12:00:00`);
-    };
+    const labels = ["Aujourd'hui", "Hier", fmt.dateShort(`${days[2]}T12:00:00`)];
+    const other = !days.includes(this.day);
+    const cal = (on) => icon("mdi:calendar-month-outline", on ? "#fff" : "#90caf9", 17);
     return `<div class="field"><label>Repas</label>
         <div class="seg">${slots
           .map((k) => `<button class="${this.slot === k ? "on" : ""}" data-act="slot" data-v="${k}">${icon(MEAL_SLOTS[k].icon, this.slot === k ? "#ffb74d" : "currentColor", 18)} ${MEAL_SLOTS[k].label}</button>`)
           .join("")}</div>
-        <div class="chips" style="margin-top:10px">${days
-          .map((k) => `<button class="chip ${this.day === k ? "on" : ""}" style="--chip-color:#90caf9" data-act="day" data-v="${k}">${dayLabel(k)}</button>`)
-          .join("")}<button class="chip ${this.pickDate ? "on" : ""}" style="--chip-color:#90caf9" data-act="day-other">${icon("mdi:calendar-month-outline", this.pickDate ? "#0b1530" : "#90caf9", 17)} Autre date…</button></div>
+        <div class="seg seg-days" style="margin-top:10px">${days
+          .map((k, i) => `<button class="${this.day === k ? "on" : ""}" data-act="day" data-v="${k}">${labels[i]}</button>`)
+          .join("")}<button class="${other ? "on" : ""}" data-act="day-other" aria-label="Autre date">${cal(other)} ${other ? fmt.dateShort(`${this.day}T12:00:00`) : "Autre"}</button>
+          <input type="date" class="date-hidden" data-f="meal_day" value="${this.day}" max="${days[0]}" min="${this.data.baby.birth_date}" tabindex="-1" aria-hidden="true"></div>
         ${
           this.pickDate
-            ? `<input type="date" data-f="meal_day" value="${this.day}" max="${dayKey(new Date())}" min="${this.data.baby.birth_date}" style="margin-top:10px">`
+            ? `<input type="date" data-f="meal_day" value="${this.day}" max="${days[0]}" min="${this.data.baby.birth_date}" style="margin-top:10px">`
             : ""
         }</div>`;
   }

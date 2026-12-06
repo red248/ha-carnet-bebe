@@ -3,7 +3,7 @@
 /* ===== core.js ===== */
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.3.1";
+const CB_VERSION = "0.3.2";
 
 /* Couleurs reprises de mobile-glass (tuile Biberons rose, chauffage orange, eau turquoise…). */
 const TYPES = {
@@ -592,6 +592,9 @@ const SHEET_CSS = `
   .seg { display: flex; background: rgba(8,14,30,.45); border: 1px solid rgba(255,255,255,.10); border-radius: 16px; padding: 4px; gap: 4px; }
   .seg button { flex: 1; min-height: 40px; border-radius: 12px; font-weight: 700; font-size: 14px; color: var(--cb-muted); }
   .seg button.on { background: rgba(100,170,255,.22); color: #fff; box-shadow: inset 0 0 0 1px rgba(100,170,255,.45); }
+  .seg-days { position: relative; }
+  .seg-days button { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; font-size: 13.5px; white-space: nowrap; min-width: 0; }
+  .date-hidden { position: absolute; right: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
   .sel { display: grid; gap: 10px; margin-bottom: 14px; }
   .sel-item { background: rgba(8,14,30,.4); border-radius: 18px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.10); }
   .sel-item .top { display: flex; align-items: center; gap: 8px; }
@@ -1416,8 +1419,15 @@ class MealForm extends BaseForm {
       return true;
     }
     if (act === "day-other") {
-      this.pickDate = !this.pickDate;
-      return true;
+      // Ouvre directement le calendrier du téléphone ; sinon, affiche un champ date sous la barre.
+      const input = el.parentElement.querySelector(".date-hidden");
+      try {
+        input.showPicker();
+        return false;
+      } catch (err) {
+        this.pickDate = !this.pickDate;
+        return true;
+      }
     }
     const picked = this.picker.handle(act, el);
     if (picked !== null) return picked;
@@ -1456,21 +1466,20 @@ class MealForm extends BaseForm {
     const slots = Object.keys(MEAL_SLOTS).filter((k) => enabled.includes(k) || k === this.slot);
     const today = startOfDay(new Date());
     const days = [0, 1, 2].map((i) => dayKey(new Date(today.getTime() - i * DAY)));
-    if (!days.includes(this.day)) days.push(this.day);
-    const dayLabel = (k) => {
-      const i = days.indexOf(k);
-      return i === 0 ? "Aujourd'hui" : i === 1 ? "Hier" : fmt.dateShort(`${k}T12:00:00`);
-    };
+    const labels = ["Aujourd'hui", "Hier", fmt.dateShort(`${days[2]}T12:00:00`)];
+    const other = !days.includes(this.day);
+    const cal = (on) => icon("mdi:calendar-month-outline", on ? "#fff" : "#90caf9", 17);
     return `<div class="field"><label>Repas</label>
         <div class="seg">${slots
           .map((k) => `<button class="${this.slot === k ? "on" : ""}" data-act="slot" data-v="${k}">${icon(MEAL_SLOTS[k].icon, this.slot === k ? "#ffb74d" : "currentColor", 18)} ${MEAL_SLOTS[k].label}</button>`)
           .join("")}</div>
-        <div class="chips" style="margin-top:10px">${days
-          .map((k) => `<button class="chip ${this.day === k ? "on" : ""}" style="--chip-color:#90caf9" data-act="day" data-v="${k}">${dayLabel(k)}</button>`)
-          .join("")}<button class="chip ${this.pickDate ? "on" : ""}" style="--chip-color:#90caf9" data-act="day-other">${icon("mdi:calendar-month-outline", this.pickDate ? "#0b1530" : "#90caf9", 17)} Autre date…</button></div>
+        <div class="seg seg-days" style="margin-top:10px">${days
+          .map((k, i) => `<button class="${this.day === k ? "on" : ""}" data-act="day" data-v="${k}">${labels[i]}</button>`)
+          .join("")}<button class="${other ? "on" : ""}" data-act="day-other" aria-label="Autre date">${cal(other)} ${other ? fmt.dateShort(`${this.day}T12:00:00`) : "Autre"}</button>
+          <input type="date" class="date-hidden" data-f="meal_day" value="${this.day}" max="${days[0]}" min="${this.data.baby.birth_date}" tabindex="-1" aria-hidden="true"></div>
         ${
           this.pickDate
-            ? `<input type="date" data-f="meal_day" value="${this.day}" max="${dayKey(new Date())}" min="${this.data.baby.birth_date}" style="margin-top:10px">`
+            ? `<input type="date" data-f="meal_day" value="${this.day}" max="${days[0]}" min="${this.data.baby.birth_date}" style="margin-top:10px">`
             : ""
         }</div>`;
   }
