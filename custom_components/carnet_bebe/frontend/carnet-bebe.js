@@ -3,7 +3,7 @@
 /* ===== core.js ===== */
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.3.0";
+const CB_VERSION = "0.3.1";
 
 /* Couleurs reprises de mobile-glass (tuile Biberons rose, chauffage orange, eau turquoise…). */
 const TYPES = {
@@ -1412,6 +1412,11 @@ class MealForm extends BaseForm {
     }
     if (act === "day") {
       this.day = el.dataset.v;
+      this.pickDate = false;
+      return true;
+    }
+    if (act === "day-other") {
+      this.pickDate = !this.pickDate;
       return true;
     }
     const picked = this.picker.handle(act, el);
@@ -1431,10 +1436,17 @@ class MealForm extends BaseForm {
     return true;
   }
 
-  onInput(field, value) {
+  onInput(field, value, committed) {
     if (field === "food_search") {
       this.picker.search = value;
       return "picker";
+    }
+    if (field === "meal_day" && value) {
+      this.day = value;
+      if (committed) {
+        this.pickDate = false;
+        return true;
+      }
     }
     return false;
   }
@@ -1455,7 +1467,12 @@ class MealForm extends BaseForm {
           .join("")}</div>
         <div class="chips" style="margin-top:10px">${days
           .map((k) => `<button class="chip ${this.day === k ? "on" : ""}" style="--chip-color:#90caf9" data-act="day" data-v="${k}">${dayLabel(k)}</button>`)
-          .join("")}</div></div>`;
+          .join("")}<button class="chip ${this.pickDate ? "on" : ""}" style="--chip-color:#90caf9" data-act="day-other">${icon("mdi:calendar-month-outline", this.pickDate ? "#0b1530" : "#90caf9", 17)} Autre date…</button></div>
+        ${
+          this.pickDate
+            ? `<input type="date" data-f="meal_day" value="${this.day}" max="${dayKey(new Date())}" min="${this.data.baby.birth_date}" style="margin-top:10px">`
+            : ""
+        }</div>`;
   }
 
   async save() {
@@ -2037,7 +2054,7 @@ const PANEL_CSS = `
   .page-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none;
     background: radial-gradient(130% 70% at 50% 0%, var(--cv-page-top, #2b4f8f) 0%, var(--cv-page-mid, #16294f) 45%, var(--cv-page-bottom, #0a1328) 100%); }
   main { position: relative; z-index: 1; }
-  main { padding: calc(10px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) calc(104px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); max-width: 1180px; margin: 0 auto; }
+  main { padding: calc(8px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) calc(92px + max(8px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)))) max(8px, env(safe-area-inset-left)); max-width: 1180px; margin: 0 auto; }
   .grid { display: grid; gap: 12px; }
   .grid > * { min-width: 0; }
   @media (min-width: 900px) {
@@ -2053,17 +2070,20 @@ const PANEL_CSS = `
   .round { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; flex: none;
     background: rgba(8,14,30,.45); border: 1px solid rgba(255,255,255,.10); }
 
-  /* Barre flottante, comme g_nav */
-  nav.dock { position: fixed; left: 0; right: 0; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 6;
-    display: flex; justify-content: center; padding: 0 10px; pointer-events: none; }
-  nav.dock .in { pointer-events: auto; display: flex; align-items: center; justify-content: space-around; width: 100%; max-width: 520px;
-    padding: 6px 8px; border-radius: 34px; background: linear-gradient(160deg, rgba(40,62,110,.84), rgba(12,20,44,.94));
-    border: 1px solid rgba(255,255,255,.10); box-shadow: 0 14px 34px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.10);
-    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
-  nav.dock button { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; border: 1px solid transparent; color: #f2f5ff; }
+  /* Barre flottante : mêmes mesures que g_nav dans mobile-glass (pied de vue HA : sticky à 24 px du bas,
+     + max(8 px, zone sûre de l'iPhone), largeur 520 px max, 8 px des bords ; carte descendue de 26 px). */
+  nav.dock { position: fixed; left: 0; right: 0; z-index: 6; pointer-events: none;
+    bottom: calc(24px + max(8px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))));
+    padding: 0 max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px)); }
+  nav.dock .in { pointer-events: auto; max-width: 520px; margin: 0 auto; transform: translateY(26px);
+    display: grid; grid-template-columns: repeat(6, 1fr); align-items: center; padding: 8px 6px; border-radius: 34px;
+    background: rgba(10,16,34,.82); border: 1px solid rgba(255,255,255,.10);
+    box-shadow: 0 14px 34px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08);
+    backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+  nav.dock button { justify-self: center; width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center;
+    border: 1px solid transparent; color: #f2f5ff; }
   nav.dock button.on { background: radial-gradient(circle at 50% 35%, rgba(66,133,244,.45), rgba(20,40,80,.9));
     border-color: rgba(100,170,255,.55); box-shadow: 0 0 18px rgba(66,165,245,.55); color: #64b5f6; }
-  nav.dock .sep { width: 1px; height: 26px; background: rgba(255,255,255,.14); }
 
   /* Boutons d'action, comme g_act (Départ, Nuit, Aérer…) */
   .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
@@ -3213,7 +3233,6 @@ class CarnetBebePanel extends HTMLElement {
       <main><div class="hero-slot"></div><div class="view"><div class="empty">Chargement…</div></div></main>
       <nav class="dock"><div class="in">
         <button data-act="home" aria-label="Retour au dashboard">${icon("mdi:home", "currentColor", 26)}</button>
-        <span class="sep"></span>
         ${TABS.map(([k, ic, label]) => `<button data-act="tab" data-v="${k}" aria-label="${label}" title="${label}">${icon(ic, "currentColor", 26)}</button>`).join("")}
       </div></nav>`;
     this.$main = this.shadowRoot.querySelector(".view");

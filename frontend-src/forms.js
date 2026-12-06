@@ -432,6 +432,11 @@ class MealForm extends BaseForm {
     }
     if (act === "day") {
       this.day = el.dataset.v;
+      this.pickDate = false;
+      return true;
+    }
+    if (act === "day-other") {
+      this.pickDate = !this.pickDate;
       return true;
     }
     const picked = this.picker.handle(act, el);
@@ -451,10 +456,17 @@ class MealForm extends BaseForm {
     return true;
   }
 
-  onInput(field, value) {
+  onInput(field, value, committed) {
     if (field === "food_search") {
       this.picker.search = value;
       return "picker";
+    }
+    if (field === "meal_day" && value) {
+      this.day = value;
+      if (committed) {
+        this.pickDate = false;
+        return true;
+      }
     }
     return false;
   }
@@ -475,7 +487,12 @@ class MealForm extends BaseForm {
           .join("")}</div>
         <div class="chips" style="margin-top:10px">${days
           .map((k) => `<button class="chip ${this.day === k ? "on" : ""}" style="--chip-color:#90caf9" data-act="day" data-v="${k}">${dayLabel(k)}</button>`)
-          .join("")}</div></div>`;
+          .join("")}<button class="chip ${this.pickDate ? "on" : ""}" style="--chip-color:#90caf9" data-act="day-other">${icon("mdi:calendar-month-outline", this.pickDate ? "#0b1530" : "#90caf9", 17)} Autre date…</button></div>
+        ${
+          this.pickDate
+            ? `<input type="date" data-f="meal_day" value="${this.day}" max="${dayKey(new Date())}" min="${this.data.baby.birth_date}" style="margin-top:10px">`
+            : ""
+        }</div>`;
   }
 
   async save() {

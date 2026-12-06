@@ -251,7 +251,6 @@ class CarnetBebePanel extends HTMLElement {
       <main><div class="hero-slot"></div><div class="view"><div class="empty">Chargement…</div></div></main>
       <nav class="dock"><div class="in">
         <button data-act="home" aria-label="Retour au dashboard">${icon("mdi:home", "currentColor", 26)}</button>
-        <span class="sep"></span>
         ${TABS.map(([k, ic, label]) => `<button data-act="tab" data-v="${k}" aria-label="${label}" title="${label}">${icon(ic, "currentColor", 26)}</button>`).join("")}
       </div></nav>`;
     this.$main = this.shadowRoot.querySelector(".view");
