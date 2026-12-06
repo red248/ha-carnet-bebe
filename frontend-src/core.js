@@ -1,6 +1,6 @@
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.2.0";
+const CB_VERSION = "0.3.0";
 
 /* Couleurs reprises de mobile-glass (tuile Biberons rose, chauffage orange, eau turquoise…). */
 const TYPES = {
@@ -66,6 +66,22 @@ const ACCEPT = {
   neutre: { emoji: "😐", label: "Mitigé" },
   refuse: { emoji: "🙅", label: "Refusé" },
 };
+/* Repas : moment de la journée (heure nominale fixe, comme côté serveur). */
+const MEAL_SLOTS = {
+  matin: { label: "Matin", hour: 8, icon: "mdi:weather-sunset-up", today: "ce matin", yesterday: "hier matin" },
+  midi: { label: "Midi", hour: 12, icon: "mdi:white-balance-sunny", today: "ce midi", yesterday: "hier midi" },
+  gouter: { label: "Goûter", hour: 16, icon: "mdi:cookie-outline", today: "au goûter", yesterday: "hier au goûter" },
+  soir: { label: "Soir", hour: 19, icon: "mdi:weather-night", today: "ce soir", yesterday: "hier soir" },
+};
+
+/* Moment d'un repas : champ « slot », ou déduit d'une heure nominale pile (8 h, 12 h, 16 h, 19 h). */
+function mealSlot(e) {
+  if (e.slot && MEAL_SLOTS[e.slot]) return e.slot;
+  const d = new Date(e.ts);
+  if (d.getMinutes() !== 0) return null;
+  return Object.keys(MEAL_SLOTS).find((k) => MEAL_SLOTS[k].hour === d.getHours()) || null;
+}
+
 const UNITS = { cuilleres: "c.", g: "g", ml: "ml", pot: "pot" };
 const UNIT_NAMES = { cuilleres: "cuillères", g: "grammes", ml: "ml", pot: "pot(s)" };
 
@@ -142,6 +158,16 @@ const fmt = {
     const h = Math.floor(m / 60);
     const r = m % 60;
     return r ? `${h} h ${pad(r)}` : `${h} h`;
+  },
+  /* « ce midi », « hier soir », « mardi 2 déc. midi » pour un repas ; sinon « hier à 14:32 ». */
+  when(value, slot = null) {
+    const d = new Date(value);
+    const diff = Math.round((startOfDay(new Date()) - startOfDay(d)) / DAY);
+    const sl = slot && MEAL_SLOTS[slot];
+    if (sl && diff === 0) return sl.today;
+    if (sl && diff === 1) return sl.yesterday;
+    if (sl) return `${fmt.day(d).toLowerCase()} ${sl.label.toLowerCase()}`;
+    return `${fmt.day(d).toLowerCase()} à ${fmt.time(d)}`;
   },
   ago(value, now = Date.now()) {
     const ms = now - new Date(value).getTime();

@@ -86,6 +86,10 @@ SERVICES = {
             "unite": t(("Unité", ""), ("Unit", "")),
             "gout": t(("Accueil", "A-t-il aimé ?"), ("Liking", "Did the baby like it?")),
             "lieu": t(("Lieu", ""), ("Place", "")),
+            "moment": t(
+                ("Moment", "Matin, midi, goûter ou soir (heure fixe : 8 h, 12 h, 16 h, 19 h)."),
+                ("Meal", "Morning, lunch, snack or dinner (fixed time: 8, 12, 16, 19 h)."),
+            ),
         },
     ),
     "ajouter_reaction": (
@@ -206,6 +210,12 @@ SELECTORS = {
         "g": t("g", "g"),
         "ml": t("ml", "ml"),
         "pot": t("pot", "jar"),
+    },
+    "meal_slot": {
+        "matin": t("Matin", "Morning"),
+        "midi": t("Midi", "Lunch"),
+        "gouter": t("Goûter", "Snack"),
+        "soir": t("Soir", "Dinner"),
     },
     "acceptance": {
         "aime": t("Aimé", "Liked"),

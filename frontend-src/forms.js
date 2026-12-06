@@ -329,6 +329,9 @@ class MealForm extends BaseForm {
   constructor(ctx, entry, defaults = {}) {
     super(ctx, entry, { items: [], place: null, ...defaults });
     this.s.items = (this.s.items || []).map((i) => ({ ...i }));
+    // Pas d'heure à choisir : un moment (midi par défaut) et un jour (aujourd'hui par défaut).
+    this.slot = (entry && mealSlot(entry)) || defaults.slot || "midi";
+    this.day = dayKey(entry ? entry.ts : new Date());
     this.unpickable = ["place"];
     this.picker = new FoodPicker(this, {
       selected: () => this.s.items.map((i) => i.food),
@@ -410,7 +413,7 @@ class MealForm extends BaseForm {
       .join("");
     const opt = Object.fromEntries((this.settings.places || []).map((x) => [x, x]));
     return `
-      ${ui.time(this.s.ts)}
+      ${this.whenHtml()}
       ${items ? `<div class="label">Au menu</div><div class="sel">${items}</div>` : `<div class="alert blue" style="margin-bottom:14px">Choisissez un ou plusieurs aliments ci-dessous.</div>`}
       <div class="stack" style="margin-bottom:14px">${this.warnings()}</div>
       ${this.picker.html()}
@@ -423,6 +426,14 @@ class MealForm extends BaseForm {
   }
 
   act(act, el) {
+    if (act === "slot") {
+      this.slot = el.dataset.v;
+      return true;
+    }
+    if (act === "day") {
+      this.day = el.dataset.v;
+      return true;
+    }
     const picked = this.picker.handle(act, el);
     if (picked !== null) return picked;
     const idx = Number(el.dataset.v);
@@ -448,11 +459,37 @@ class MealForm extends BaseForm {
     return false;
   }
 
+  whenHtml() {
+    const enabled = this.settings.meal_slots || ["midi", "soir"];
+    const slots = Object.keys(MEAL_SLOTS).filter((k) => enabled.includes(k) || k === this.slot);
+    const today = startOfDay(new Date());
+    const days = [0, 1, 2].map((i) => dayKey(new Date(today.getTime() - i * DAY)));
+    if (!days.includes(this.day)) days.push(this.day);
+    const dayLabel = (k) => {
+      const i = days.indexOf(k);
+      return i === 0 ? "Aujourd'hui" : i === 1 ? "Hier" : fmt.dateShort(`${k}T12:00:00`);
+    };
+    return `<div class="field"><label>Repas</label>
+        <div class="seg">${slots
+          .map((k) => `<button class="${this.slot === k ? "on" : ""}" data-act="slot" data-v="${k}">${icon(MEAL_SLOTS[k].icon, this.slot === k ? "#ffb74d" : "currentColor", 18)} ${MEAL_SLOTS[k].label}</button>`)
+          .join("")}</div>
+        <div class="chips" style="margin-top:10px">${days
+          .map((k) => `<button class="chip ${this.day === k ? "on" : ""}" style="--chip-color:#90caf9" data-act="day" data-v="${k}">${dayLabel(k)}</button>`)
+          .join("")}</div></div>`;
+  }
+
+  async save() {
+    const hour = MEAL_SLOTS[this.slot].hour;
+    this.s.ts = new Date(`${this.day}T${pad(hour)}:00:00`).toISOString();
+    return super.save();
+  }
+
   payload() {
     if (!this.s.items.length) throw new Error("choisissez au moins un aliment");
     return {
       items: this.s.items.map((i) => ({ food: i.food, qty: i.qty, unit: i.unit, accept: i.accept })),
       place: this.s.place || null,
+      slot: this.slot,
     };
   }
 }
@@ -490,7 +527,9 @@ class ReactionForm extends BaseForm {
     for (const meal of this.data.entries) {
       if (meal.type !== "repas") continue;
       const t = new Date(meal.ts).getTime();
-      if (t > at || at - t > 48 * HOUR) continue;
+      // un repas noté « midi » (12 h) a pu être pris un peu avant : marge d'une heure
+      const margin = mealSlot(meal) ? HOUR : 0;
+      if (t > at + margin || at - t > 48 * HOUR) continue;
       for (const item of meal.items || []) {
         if (out.has(item.food)) continue;
         const stat = this.data.summary.foods[item.food];
@@ -887,6 +926,7 @@ class SettingsForm {
       milks: (st.milks || []).join(", "),
       places: (st.places || []).join(", "),
       medicines: (st.medicines || []).join(", "),
+      meal_slots: [...(st.meal_slots || ["midi", "soir"])],
     };
   }
 
@@ -914,6 +954,12 @@ class SettingsForm {
       ${list("milks", "Laits", "Le premier est choisi par défaut.")}
       ${list("places", "Lieux", "Ex. Maison, Nounou, Crèche, Mamie.")}
       <div class="label" style="margin-top:22px">Diversification</div>
+      <div class="field"><label>Repas proposés</label>${ui.chips(
+        "meal_slots",
+        Object.fromEntries(Object.entries(MEAL_SLOTS).map(([k, v]) => [k, v.label])),
+        s.meal_slots,
+        { multi: true, color: "#ffb74d" },
+      )}<div class="hint">Le formulaire Repas propose ces moments au lieu d'une heure (heure enregistrée : 8 h, 12 h, 16 h ou 19 h).</div></div>
       ${numf("observation_days", "Observation d'un nouvel aliment", "jours", "Durée pendant laquelle on évite d'introduire un autre aliment.")}
       ${numf("tolerance_exposures", "« Bien toléré » après", "fois", "Nombre de prises sans réaction.")}
       ${numf("allergen_reminder_days", "Rappeler un allergène après", "jours", "Un allergène déjà introduit est signalé s'il n'a pas été redonné depuis ce délai (0 = jamais). Suivez la fréquence conseillée par votre allergologue.")}
@@ -934,7 +980,17 @@ class SettingsForm {
     return ui.foot(false);
   }
 
-  handle() {
+  handle(act, el) {
+    if (act === "toggle" && el.dataset.field === "meal_slots") {
+      const set = new Set(this.s.meal_slots);
+      set.has(el.dataset.v) ? set.delete(el.dataset.v) : set.add(el.dataset.v);
+      if (!set.size) {
+        toast("Gardez au moins un repas");
+        return false;
+      }
+      this.s.meal_slots = Object.keys(MEAL_SLOTS).filter((k) => set.has(k));
+      return true;
+    }
     return false;
   }
 
@@ -961,6 +1017,7 @@ class SettingsForm {
       allergen_reminder_days: Number(s.allergen_reminder_days),
       vitamin_d: Boolean(s.vitamin_d),
       home_path: (s.home_path || "/").trim() || "/",
+      meal_slots: s.meal_slots,
       medicines: split(s.medicines),
     });
     toast("Réglages enregistrés");

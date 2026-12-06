@@ -71,6 +71,14 @@
         "pot": "jar"
       }
     },
+    "meal_slot": {
+      "options": {
+        "matin": "Morning",
+        "midi": "Lunch",
+        "gouter": "Snack",
+        "soir": "Dinner"
+      }
+    },
     "acceptance": {
       "options": {
         "aime": "Liked",
@@ -293,6 +301,10 @@
         "lieu": {
           "name": "Place",
           "description": ""
+        },
+        "moment": {
+          "name": "Meal",
+          "description": "Morning, lunch, snack or dinner (fixed time: 8, 12, 16, 19 h)."
         }
       }
     },

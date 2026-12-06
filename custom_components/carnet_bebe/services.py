@@ -25,6 +25,8 @@ from .const import (
     DIAPER_KINDS,
     DOMAIN,
     FOOD_UNITS,
+    MEAL_SLOT_HOURS,
+    MEAL_SLOTS,
     SEVERITIES,
     STOOL_ASPECTS,
     SYMPTOMS,
@@ -139,7 +141,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
             }
             for food in call.data["aliments"]
         ]
-        return await _add(hass, call, T_MEAL, {"items": items, "place": call.data.get("lieu")})
+        data = {"items": items, "place": call.data.get("lieu")}
+        if slot := call.data.get("moment"):
+            # moment de la journée : le jour de « heure » (ou aujourd'hui) à l'heure nominale
+            day = dt_util.as_local(call.data.get("heure") or dt_util.now())
+            data["slot"] = slot
+            data["ts"] = day.replace(hour=MEAL_SLOT_HOURS[slot], minute=0, second=0, microsecond=0)
+        return await _add(hass, call, T_MEAL, data)
 
     async def ajouter_reaction(call: ServiceCall) -> ServiceResponse:
         store = _runtime(hass, call).store
@@ -322,6 +330,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 vol.Optional("unite"): vol.In(FOOD_UNITS),
                 vol.Optional("gout"): vol.In(ACCEPTANCE),
                 vol.Optional("lieu"): cv.string,
+                vol.Optional("moment"): vol.In(MEAL_SLOTS),
             }
         ),
         supports_response=opt_resp,

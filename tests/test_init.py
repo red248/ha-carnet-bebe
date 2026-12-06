@@ -7,6 +7,7 @@ from datetime import timedelta
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
+import voluptuous as vol
 
 from custom_components.carnet_bebe.const import DOMAIN, EVENT_ENTRY
 from homeassistant.config_entries import ConfigEntryState
@@ -245,3 +246,24 @@ async def test_calendar(hass: HomeAssistant, setup_entry, hass_client) -> None:
     events = await resp.json()
     titles = sorted(e["summary"] for e in events)
     assert titles == ["🍼 Biberon 180/210 ml", "🥄 Œuf (cuit dur) ★"]
+
+
+async def test_meal_slot(hass: HomeAssistant, setup_entry) -> None:
+    """Repas par moment de la journée : heure nominale du jour, moment gardé."""
+    res = await hass.services.async_call(
+        DOMAIN,
+        "ajouter_repas",
+        {"aliments": ["pomme"], "moment": "soir"},
+        blocking=True,
+        return_response=True,
+    )
+    entry = setup_entry.runtime_data.store.entries[res["id"]]
+    local = dt_util.as_local(dt_util.parse_datetime(entry["ts"]))
+    assert (entry["slot"], local.hour, local.minute) == ("soir", 19, 0)
+    assert local.date() == dt_util.now().date()
+    store = setup_entry.runtime_data.store
+    assert store.settings["meal_slots"] == ["midi", "soir"]
+    store.save_settings({"meal_slots": ["matin", "midi", "soir"]})
+    assert store.settings["meal_slots"] == ["matin", "midi", "soir"]
+    with pytest.raises(vol.Invalid):
+        store.save_settings({"meal_slots": []})

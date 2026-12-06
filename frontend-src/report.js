@@ -23,7 +23,7 @@ class FoodDetail {
       case "jamais":
         return "Pas encore goûté.";
       case "observation":
-        return `Introduit ${fmt.day(st.first).toLowerCase()} à ${fmt.time(st.first)}. Observation jusqu'à ${fmt.weekday(st.obs_until)}.`;
+        return `Introduit ${fmt.when(st.first, mealSlot({ ts: st.first }))}. Observation jusqu'à ${fmt.weekday(st.obs_until)}.`;
       case "introduit":
         return `Introduit sans réaction. « Bien toléré » après ${d.settings.tolerance_exposures} prises (${st.exposures} pour l'instant).`;
       case "tolere":
@@ -50,7 +50,7 @@ class FoodDetail {
         <b style="color:${meta.color}">${meta.label}</b><br>${esc(this.explain(st))}</div>
       <dl class="kv" style="margin:0 0 16px">
         <dt>Prises</dt><dd>${st.exposures}</dd>
-        <dt>Première fois</dt><dd>${st.first ? `${fmt.date(st.first)} à ${fmt.time(st.first)}` : "—"}</dd>
+        <dt>Première fois</dt><dd>${st.first ? fmt.when(st.first, mealSlot({ ts: st.first })) : "—"}</dd>
         <dt>Dernière fois</dt><dd>${st.last ? `${fmt.ago(st.last)}` : "—"}</dd>
         <dt>Accueil</dt><dd>😋 ${st.likes} · 😐 ${st.neutral} · 🙅 ${st.dislikes}</dd>
         <dt>Allergènes</dt><dd>${food.allergens.length ? food.allergens.map((a) => `${d.allergens[a].emoji} ${esc(d.allergens[a].name)}`).join(", ") : "aucun allergène majeur"}</dd>

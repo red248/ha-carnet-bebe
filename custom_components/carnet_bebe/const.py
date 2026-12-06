@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "carnet_bebe"
-VERSION: Final = "0.2.0"
+VERSION: Final = "0.3.0"
 
 STORAGE_VERSION: Final = 1
 STORAGE_PREFIX: Final = DOMAIN  # fichier .storage/carnet_bebe.<storage_id>
@@ -89,6 +89,10 @@ SYMPTOMS: Final = (
 SYMPTOMS_URGENT: Final = ("gonflement", "difficulte_respirer", "somnolence_paleur")
 
 ACCEPTANCE: Final = ("aime", "neutre", "refuse")
+
+# Repas : moment de la journée plutôt qu'une heure (heure nominale, heure locale)
+MEAL_SLOTS: Final = ("matin", "midi", "gouter", "soir")
+MEAL_SLOT_HOURS: Final = {"matin": 8, "midi": 12, "gouter": 16, "soir": 19}
 FOOD_UNITS: Final = ("cuilleres", "g", "ml", "pot")
 
 # Statuts d'aliment calculés (et forçables à la main pour eviter / tolere)
@@ -111,5 +115,6 @@ DEFAULT_SETTINGS: Final = {
     "allergen_reminder_days": 7,
     "vitamin_d": True,
     "home_path": "/",
+    "meal_slots": ["midi", "soir"],
     "medicines": [],
 }

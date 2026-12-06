@@ -93,6 +93,11 @@ ajouter_repas:
         select:
           translation_key: acceptance
           options: [aime, neutre, refuse]
+    moment:
+      selector:
+        select:
+          translation_key: meal_slot
+          options: [matin, midi, gouter, soir]
     lieu:
       selector:
         text:

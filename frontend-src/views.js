@@ -127,7 +127,7 @@ function entryRow(data, e, { showDay = false } = {}) {
   return `<button class="list-item" data-act="edit" data-id="${esc(e.id)}">
     ${bubble(typeIcon(e), color, 40, 21)}
     <span class="grow"><div class="t ellipsis">${esc(entryTitle(data, e))}</div>${detail ? `<div class="s ellipsis">${esc(detail)}</div>` : ""}</span>
-    <span class="time">${showDay ? `${fmt.dateShort(e.ts)} ` : ""}${fmt.time(e.ts)}</span>
+    <span class="time">${showDay ? `${fmt.dateShort(e.ts)} ` : ""}${e.type === "repas" && mealSlot(e) ? MEAL_SLOTS[mealSlot(e)].label : fmt.time(e.ts)}</span>
     ${who ? `<span class="who" title="${esc(who)}">${esc(initials(who))}</span>` : ""}
   </button>`;
 }
@@ -147,7 +147,7 @@ function observationBanner(p) {
       const end = new Date(st.obs_until).getTime();
       const pct = Math.min(100, Math.max(0, ((Date.now() - start) / (end - start)) * 100));
       return `<div style="margin-top:10px"><b>${esc(foodEmoji(d, id))} ${esc(foodName(d, id))}</b>
-        <span class="muted small">· introduit ${fmt.day(st.first).toLowerCase()} à ${fmt.time(st.first)} · ${st.exposures} prise(s)</span>
+        <span class="muted small">· introduit ${fmt.when(st.first, mealSlot({ ts: st.first }))} · ${st.exposures} prise(s)</span>
         <div class="progress"><div style="width:${pct}%"></div></div></div>`;
     })
     .join("");

@@ -3,7 +3,7 @@
 /* ===== core.js ===== */
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.2.0";
+const CB_VERSION = "0.3.0";
 
 /* Couleurs reprises de mobile-glass (tuile Biberons rose, chauffage orange, eau turquoise…). */
 const TYPES = {
@@ -69,6 +69,22 @@ const ACCEPT = {
   neutre: { emoji: "😐", label: "Mitigé" },
   refuse: { emoji: "🙅", label: "Refusé" },
 };
+/* Repas : moment de la journée (heure nominale fixe, comme côté serveur). */
+const MEAL_SLOTS = {
+  matin: { label: "Matin", hour: 8, icon: "mdi:weather-sunset-up", today: "ce matin", yesterday: "hier matin" },
+  midi: { label: "Midi", hour: 12, icon: "mdi:white-balance-sunny", today: "ce midi", yesterday: "hier midi" },
+  gouter: { label: "Goûter", hour: 16, icon: "mdi:cookie-outline", today: "au goûter", yesterday: "hier au goûter" },
+  soir: { label: "Soir", hour: 19, icon: "mdi:weather-night", today: "ce soir", yesterday: "hier soir" },
+};
+
+/* Moment d'un repas : champ « slot », ou déduit d'une heure nominale pile (8 h, 12 h, 16 h, 19 h). */
+function mealSlot(e) {
+  if (e.slot && MEAL_SLOTS[e.slot]) return e.slot;
+  const d = new Date(e.ts);
+  if (d.getMinutes() !== 0) return null;
+  return Object.keys(MEAL_SLOTS).find((k) => MEAL_SLOTS[k].hour === d.getHours()) || null;
+}
+
 const UNITS = { cuilleres: "c.", g: "g", ml: "ml", pot: "pot" };
 const UNIT_NAMES = { cuilleres: "cuillères", g: "grammes", ml: "ml", pot: "pot(s)" };
 
@@ -145,6 +161,16 @@ const fmt = {
     const h = Math.floor(m / 60);
     const r = m % 60;
     return r ? `${h} h ${pad(r)}` : `${h} h`;
+  },
+  /* « ce midi », « hier soir », « mardi 2 déc. midi » pour un repas ; sinon « hier à 14:32 ». */
+  when(value, slot = null) {
+    const d = new Date(value);
+    const diff = Math.round((startOfDay(new Date()) - startOfDay(d)) / DAY);
+    const sl = slot && MEAL_SLOTS[slot];
+    if (sl && diff === 0) return sl.today;
+    if (sl && diff === 1) return sl.yesterday;
+    if (sl) return `${fmt.day(d).toLowerCase()} ${sl.label.toLowerCase()}`;
+    return `${fmt.day(d).toLowerCase()} à ${fmt.time(d)}`;
   },
   ago(value, now = Date.now()) {
     const ms = now - new Date(value).getTime();
@@ -1283,6 +1309,9 @@ class MealForm extends BaseForm {
   constructor(ctx, entry, defaults = {}) {
     super(ctx, entry, { items: [], place: null, ...defaults });
     this.s.items = (this.s.items || []).map((i) => ({ ...i }));
+    // Pas d'heure à choisir : un moment (midi par défaut) et un jour (aujourd'hui par défaut).
+    this.slot = (entry && mealSlot(entry)) || defaults.slot || "midi";
+    this.day = dayKey(entry ? entry.ts : new Date());
     this.unpickable = ["place"];
     this.picker = new FoodPicker(this, {
       selected: () => this.s.items.map((i) => i.food),
@@ -1364,7 +1393,7 @@ class MealForm extends BaseForm {
       .join("");
     const opt = Object.fromEntries((this.settings.places || []).map((x) => [x, x]));
     return `
-      ${ui.time(this.s.ts)}
+      ${this.whenHtml()}
       ${items ? `<div class="label">Au menu</div><div class="sel">${items}</div>` : `<div class="alert blue" style="margin-bottom:14px">Choisissez un ou plusieurs aliments ci-dessous.</div>`}
       <div class="stack" style="margin-bottom:14px">${this.warnings()}</div>
       ${this.picker.html()}
@@ -1377,6 +1406,14 @@ class MealForm extends BaseForm {
   }
 
   act(act, el) {
+    if (act === "slot") {
+      this.slot = el.dataset.v;
+      return true;
+    }
+    if (act === "day") {
+      this.day = el.dataset.v;
+      return true;
+    }
     const picked = this.picker.handle(act, el);
     if (picked !== null) return picked;
     const idx = Number(el.dataset.v);
@@ -1402,11 +1439,37 @@ class MealForm extends BaseForm {
     return false;
   }
 
+  whenHtml() {
+    const enabled = this.settings.meal_slots || ["midi", "soir"];
+    const slots = Object.keys(MEAL_SLOTS).filter((k) => enabled.includes(k) || k === this.slot);
+    const today = startOfDay(new Date());
+    const days = [0, 1, 2].map((i) => dayKey(new Date(today.getTime() - i * DAY)));
+    if (!days.includes(this.day)) days.push(this.day);
+    const dayLabel = (k) => {
+      const i = days.indexOf(k);
+      return i === 0 ? "Aujourd'hui" : i === 1 ? "Hier" : fmt.dateShort(`${k}T12:00:00`);
+    };
+    return `<div class="field"><label>Repas</label>
+        <div class="seg">${slots
+          .map((k) => `<button class="${this.slot === k ? "on" : ""}" data-act="slot" data-v="${k}">${icon(MEAL_SLOTS[k].icon, this.slot === k ? "#ffb74d" : "currentColor", 18)} ${MEAL_SLOTS[k].label}</button>`)
+          .join("")}</div>
+        <div class="chips" style="margin-top:10px">${days
+          .map((k) => `<button class="chip ${this.day === k ? "on" : ""}" style="--chip-color:#90caf9" data-act="day" data-v="${k}">${dayLabel(k)}</button>`)
+          .join("")}</div></div>`;
+  }
+
+  async save() {
+    const hour = MEAL_SLOTS[this.slot].hour;
+    this.s.ts = new Date(`${this.day}T${pad(hour)}:00:00`).toISOString();
+    return super.save();
+  }
+
   payload() {
     if (!this.s.items.length) throw new Error("choisissez au moins un aliment");
     return {
       items: this.s.items.map((i) => ({ food: i.food, qty: i.qty, unit: i.unit, accept: i.accept })),
       place: this.s.place || null,
+      slot: this.slot,
     };
   }
 }
@@ -1444,7 +1507,9 @@ class ReactionForm extends BaseForm {
     for (const meal of this.data.entries) {
       if (meal.type !== "repas") continue;
       const t = new Date(meal.ts).getTime();
-      if (t > at || at - t > 48 * HOUR) continue;
+      // un repas noté « midi » (12 h) a pu être pris un peu avant : marge d'une heure
+      const margin = mealSlot(meal) ? HOUR : 0;
+      if (t > at + margin || at - t > 48 * HOUR) continue;
       for (const item of meal.items || []) {
         if (out.has(item.food)) continue;
         const stat = this.data.summary.foods[item.food];
@@ -1841,6 +1906,7 @@ class SettingsForm {
       milks: (st.milks || []).join(", "),
       places: (st.places || []).join(", "),
       medicines: (st.medicines || []).join(", "),
+      meal_slots: [...(st.meal_slots || ["midi", "soir"])],
     };
   }
 
@@ -1868,6 +1934,12 @@ class SettingsForm {
       ${list("milks", "Laits", "Le premier est choisi par défaut.")}
       ${list("places", "Lieux", "Ex. Maison, Nounou, Crèche, Mamie.")}
       <div class="label" style="margin-top:22px">Diversification</div>
+      <div class="field"><label>Repas proposés</label>${ui.chips(
+        "meal_slots",
+        Object.fromEntries(Object.entries(MEAL_SLOTS).map(([k, v]) => [k, v.label])),
+        s.meal_slots,
+        { multi: true, color: "#ffb74d" },
+      )}<div class="hint">Le formulaire Repas propose ces moments au lieu d'une heure (heure enregistrée : 8 h, 12 h, 16 h ou 19 h).</div></div>
       ${numf("observation_days", "Observation d'un nouvel aliment", "jours", "Durée pendant laquelle on évite d'introduire un autre aliment.")}
       ${numf("tolerance_exposures", "« Bien toléré » après", "fois", "Nombre de prises sans réaction.")}
       ${numf("allergen_reminder_days", "Rappeler un allergène après", "jours", "Un allergène déjà introduit est signalé s'il n'a pas été redonné depuis ce délai (0 = jamais). Suivez la fréquence conseillée par votre allergologue.")}
@@ -1888,7 +1960,17 @@ class SettingsForm {
     return ui.foot(false);
   }
 
-  handle() {
+  handle(act, el) {
+    if (act === "toggle" && el.dataset.field === "meal_slots") {
+      const set = new Set(this.s.meal_slots);
+      set.has(el.dataset.v) ? set.delete(el.dataset.v) : set.add(el.dataset.v);
+      if (!set.size) {
+        toast("Gardez au moins un repas");
+        return false;
+      }
+      this.s.meal_slots = Object.keys(MEAL_SLOTS).filter((k) => set.has(k));
+      return true;
+    }
     return false;
   }
 
@@ -1915,6 +1997,7 @@ class SettingsForm {
       allergen_reminder_days: Number(s.allergen_reminder_days),
       vitamin_d: Boolean(s.vitamin_d),
       home_path: (s.home_path || "/").trim() || "/",
+      meal_slots: s.meal_slots,
       medicines: split(s.medicines),
     });
     toast("Réglages enregistrés");
@@ -2072,7 +2155,7 @@ function entryRow(data, e, { showDay = false } = {}) {
   return `<button class="list-item" data-act="edit" data-id="${esc(e.id)}">
     ${bubble(typeIcon(e), color, 40, 21)}
     <span class="grow"><div class="t ellipsis">${esc(entryTitle(data, e))}</div>${detail ? `<div class="s ellipsis">${esc(detail)}</div>` : ""}</span>
-    <span class="time">${showDay ? `${fmt.dateShort(e.ts)} ` : ""}${fmt.time(e.ts)}</span>
+    <span class="time">${showDay ? `${fmt.dateShort(e.ts)} ` : ""}${e.type === "repas" && mealSlot(e) ? MEAL_SLOTS[mealSlot(e)].label : fmt.time(e.ts)}</span>
     ${who ? `<span class="who" title="${esc(who)}">${esc(initials(who))}</span>` : ""}
   </button>`;
 }
@@ -2092,7 +2175,7 @@ function observationBanner(p) {
       const end = new Date(st.obs_until).getTime();
       const pct = Math.min(100, Math.max(0, ((Date.now() - start) / (end - start)) * 100));
       return `<div style="margin-top:10px"><b>${esc(foodEmoji(d, id))} ${esc(foodName(d, id))}</b>
-        <span class="muted small">· introduit ${fmt.day(st.first).toLowerCase()} à ${fmt.time(st.first)} · ${st.exposures} prise(s)</span>
+        <span class="muted small">· introduit ${fmt.when(st.first, mealSlot({ ts: st.first }))} · ${st.exposures} prise(s)</span>
         <div class="progress"><div style="width:${pct}%"></div></div></div>`;
     })
     .join("");
@@ -2515,7 +2598,7 @@ class FoodDetail {
       case "jamais":
         return "Pas encore goûté.";
       case "observation":
-        return `Introduit ${fmt.day(st.first).toLowerCase()} à ${fmt.time(st.first)}. Observation jusqu'à ${fmt.weekday(st.obs_until)}.`;
+        return `Introduit ${fmt.when(st.first, mealSlot({ ts: st.first }))}. Observation jusqu'à ${fmt.weekday(st.obs_until)}.`;
       case "introduit":
         return `Introduit sans réaction. « Bien toléré » après ${d.settings.tolerance_exposures} prises (${st.exposures} pour l'instant).`;
       case "tolere":
@@ -2542,7 +2625,7 @@ class FoodDetail {
         <b style="color:${meta.color}">${meta.label}</b><br>${esc(this.explain(st))}</div>
       <dl class="kv" style="margin:0 0 16px">
         <dt>Prises</dt><dd>${st.exposures}</dd>
-        <dt>Première fois</dt><dd>${st.first ? `${fmt.date(st.first)} à ${fmt.time(st.first)}` : "—"}</dd>
+        <dt>Première fois</dt><dd>${st.first ? fmt.when(st.first, mealSlot({ ts: st.first })) : "—"}</dd>
         <dt>Dernière fois</dt><dd>${st.last ? `${fmt.ago(st.last)}` : "—"}</dd>
         <dt>Accueil</dt><dd>😋 ${st.likes} · 😐 ${st.neutral} · 🙅 ${st.dislikes}</dd>
         <dt>Allergènes</dt><dd>${food.allergens.length ? food.allergens.map((a) => `${d.allergens[a].emoji} ${esc(d.allergens[a].name)}`).join(", ") : "aucun allergène majeur"}</dd>

@@ -71,6 +71,14 @@
         "pot": "pot"
       }
     },
+    "meal_slot": {
+      "options": {
+        "matin": "Matin",
+        "midi": "Midi",
+        "gouter": "Goûter",
+        "soir": "Soir"
+      }
+    },
     "acceptance": {
       "options": {
         "aime": "Aimé",
@@ -293,6 +301,10 @@
         "lieu": {
           "name": "Lieu",
           "description": ""
+        },
+        "moment": {
+          "name": "Moment",
+          "description": "Matin, midi, goûter ou soir (heure fixe : 8 h, 12 h, 16 h, 19 h)."
         }
       }
     },

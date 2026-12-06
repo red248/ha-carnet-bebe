@@ -22,6 +22,7 @@ from .const import (
     ENTRY_TYPES,
     FOOD_OVERRIDES,
     FOOD_UNITS,
+    MEAL_SLOTS,
     SEVERITIES,
     STOOL_ASPECTS,
     STOOL_FLAGS,
@@ -92,6 +93,7 @@ FIELDS: dict[str, dict] = {
             vol.Length(min=1, max=30),
         ),
         vol.Optional("place"): _opt_text(60),
+        vol.Optional("slot"): vol.Any(None, vol.In(MEAL_SLOTS)),
     },
     T_REACTION: {
         vol.Optional("foods"): vol.All([vol.All(str, vol.Length(max=80))], vol.Length(max=30)),
@@ -157,6 +159,7 @@ SETTINGS_SCHEMA = vol.Schema(
         vol.Optional("tolerance_exposures"): vol.All(vol.Coerce(int), vol.Range(min=1, max=10)),
         vol.Optional("allergen_reminder_days"): vol.All(vol.Coerce(int), vol.Range(min=0, max=60)),
         vol.Optional("vitamin_d"): bool,
+        vol.Optional("meal_slots"): vol.All([vol.In(MEAL_SLOTS)], vol.Length(min=1), vol.Unique()),
         vol.Optional("home_path"): vol.All(
             str, vol.Strip, vol.Match(r"^/[^\s]*$"), vol.Length(max=120)
         ),
