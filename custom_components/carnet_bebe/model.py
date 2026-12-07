@@ -93,6 +93,7 @@ def bottle_stats(entries: list[dict], now: datetime, tz: tzinfo) -> dict[str, An
         "today_consumed": 0,
         "today_prepared": 0,
         "today_times": [],
+        "days_7": [],
         "complete_days_7": 0,
         "pending": [],
         "last24": 0,
@@ -148,10 +149,16 @@ def bottle_stats(entries: list[dict], now: datetime, tz: tzinfo) -> dict[str, An
         out["avg_day_7"] = round(sum(complete.values()) / len(complete))
     if known:
         out["avg_bottle_7"] = round(sum(known) / len(known))
-    out["today_times"] = [
-        parse_ts(b["ts"]).astimezone(tz).strftime("%H:%M")
-        for b in past
-        if _local_day(parse_ts(b["ts"]), tz) == today
+    # Nombre et heures des biberons par jour, aujourd'hui d'abord puis les 6 jours précédents.
+    times_by_day: dict[date, list[str]] = defaultdict(list)
+    for b in past:
+        local = parse_ts(b["ts"]).astimezone(tz)
+        times_by_day[local.date()].append(local.strftime("%H:%M"))
+    out["today_times"] = times_by_day.get(today, [])
+    out["days_7"] = [
+        {"date": day.isoformat(), "nb": len(hours), "heures": hours}
+        for day in (today - timedelta(days=i) for i in range(7))
+        for hours in [times_by_day.get(day, [])]
     ]
     return out
 

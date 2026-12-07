@@ -195,3 +195,19 @@ def test_average_ignores_incomplete_days():
     assert s["complete_days_7"] == 1
     assert s["avg_bottle_7"] == round((200 + 200 + 150) / 3)
     assert s["today_times"] == ["09:00"]
+
+
+def test_days_7_history():
+    """Nombre et heures par jour, aujourd'hui d'abord, jours vides compris."""
+    entries = [
+        bottle(1, ts(1, 8), consumed=200),
+        bottle(2, ts(1, 14, 30), consumed=None),
+        bottle(3, ts(3, 9)),
+        bottle(4, ts(3, 23)),  # dans le futur : ignoré
+    ]
+    days = model.bottle_stats(entries, NOW, TZ)["days_7"]
+    assert len(days) == 7
+    assert days[0] == {"date": "2026-12-03", "nb": 1, "heures": ["09:00"]}
+    assert days[1] == {"date": "2026-12-02", "nb": 0, "heures": []}
+    assert days[2] == {"date": "2026-12-01", "nb": 2, "heures": ["08:00", "14:30"]}
+    assert days[6]["date"] == "2026-11-27"

@@ -65,7 +65,7 @@ allergènes, nuit sans notification, page du bouton 🏠…) se font dans le pan
 | Entité | Contenu |
 |---|---|
 | `sensor.leo_dernier_biberon` | heure du dernier biberon (attributs : préparé, bu, à compléter) |
-| `sensor.leo_lait_bu_aujourd_hui` / `sensor.leo_biberons_aujourd_hui` | totaux du jour (heures des biberons en attribut `heures`) |
+| `sensor.leo_lait_bu_aujourd_hui` / `sensor.leo_biberons_aujourd_hui` | totaux du jour (heures des biberons en attribut `heures` ; nombre et heures des 7 derniers jours en attribut `historique_7j`) |
 | `sensor.leo_lait_bu_sur_24_h` | lait sur 24 h glissantes, moyennes 7 jours |
 | `sensor.leo_prochain_biberon_estimation` | heure estimée du prochain biberon |
 | `sensor.leo_dernier_repas`, `sensor.leo_aliments_en_observation`, `sensor.leo_aliments_introduits` | diversification |

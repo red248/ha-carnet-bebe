@@ -96,6 +96,7 @@ SENSORS: tuple[CarnetSensorDescription, ...] = (
         attrs_fn=lambda s, c: {
             "heures": s["bottles"]["today_times"],
             "a_completer": len(s["bottles"]["pending"]),
+            "historique_7j": s["bottles"]["days_7"],
         },
     ),
     CarnetSensorDescription(
@@ -215,6 +216,8 @@ class CarnetSensor(CarnetEntity, SensorEntity):
     """Capteur calculé."""
 
     entity_description: CarnetSensorDescription
+    # L'historique est recalculé depuis le carnet : inutile de le copier dans la base de HA.
+    _unrecorded_attributes = frozenset({"historique_7j"})
 
     def __init__(self, coordinator, description: CarnetSensorDescription) -> None:
         """Initialise."""
