@@ -36,6 +36,22 @@ class BaseForm {
     }
     const field = el.dataset.field;
     const v = el.dataset.v;
+    if (act === "day") {
+      this.day = v;
+      return true;
+    }
+    if (act === "date-native") {
+      // Sur iPhone, le toucher sur le champ date (transparent) ouvre lui-même le calendrier.
+      // Sur ordinateur, un clic sur un champ date ne l'ouvre pas : on le demande.
+      if (!matchMedia("(pointer: coarse)").matches) {
+        try {
+          el.showPicker();
+        } catch (err) {
+          /* navigateur sans showPicker : le champ reste utilisable au clavier */
+        }
+      }
+      return false;
+    }
     if (act === "shift") {
       const minutes = Number(v);
       this.s[field] = new Date(minutes === 0 ? Date.now() : new Date(this.s[field] || Date.now()).getTime() + minutes * MIN).toISOString();
@@ -67,6 +83,12 @@ class BaseForm {
     if (el.type === "datetime-local") {
       if (value) this.s[field] = fromLocalInput(value);
       return committed && this.rerenderOnTime ? true : false;
+    }
+    if (field === "day") {
+      // Choix du jour (ui.days). iOS n'envoie pas toujours « change » : on prend aussi « input ».
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value || "") || value === this.day) return false;
+      this.day = value;
+      return true;
     }
     if (el.type === "number") {
       this.s[field] = value === "" ? null : num(value);
@@ -439,22 +461,6 @@ class MealForm extends BaseForm {
       this.slot = el.dataset.v;
       return true;
     }
-    if (act === "day") {
-      this.day = el.dataset.v;
-      return true;
-    }
-    if (act === "date-native") {
-      // Sur iPhone, le toucher sur le champ date (transparent) ouvre lui-même le calendrier.
-      // Sur ordinateur, un clic sur un champ date ne l'ouvre pas : on le demande.
-      if (!matchMedia("(pointer: coarse)").matches) {
-        try {
-          el.showPicker();
-        } catch (err) {
-          /* navigateur sans showPicker : le champ reste utilisable au clavier */
-        }
-      }
-      return false;
-    }
     const picked = this.picker.handle(act, el);
     if (picked !== null) return picked;
     const idx = Number(el.dataset.v);
@@ -477,30 +483,17 @@ class MealForm extends BaseForm {
       this.picker.search = value;
       return "picker";
     }
-    if (field === "meal_day" && /^\d{4}-\d{2}-\d{2}$/.test(value || "") && value !== this.day) {
-      // iOS n'envoie pas toujours « change » : on prend aussi « input ».
-      this.day = value;
-      return true;
-    }
     return false;
   }
 
   whenHtml() {
     const enabled = this.settings.meal_slots || ["midi", "soir"];
     const slots = Object.keys(MEAL_SLOTS).filter((k) => enabled.includes(k) || k === this.slot);
-    const today = startOfDay(new Date());
-    const days = [0, 1, 2].map((i) => dayKey(new Date(today.getTime() - i * DAY)));
-    const labels = ["Aujourd'hui", "Hier", fmt.dateShort(`${days[2]}T12:00:00`)];
-    const other = !days.includes(this.day);
-    const cal = (on) => icon("mdi:calendar-month-outline", on ? "#fff" : "#90caf9", 17);
     return `<div class="field"><label>Repas</label>
         <div class="seg">${slots
           .map((k) => `<button class="${this.slot === k ? "on" : ""}" data-act="slot" data-v="${k}">${icon(MEAL_SLOTS[k].icon, this.slot === k ? "#ffb74d" : "currentColor", 18)} ${MEAL_SLOTS[k].label}</button>`)
           .join("")}</div>
-        <div class="seg seg-days" style="margin-top:10px">${days
-          .map((k, i) => `<button class="${this.day === k ? "on" : ""}" data-act="day" data-v="${k}">${labels[i]}</button>`)
-          .join("")}<span class="seg-other ${other ? "on" : ""}">${cal(other)} ${other ? fmt.dateShort(`${this.day}T12:00:00`) : "Autre"}
-            <input type="date" class="date-native" data-f="meal_day" data-act="date-native" value="${this.day}" max="${days[0]}" min="${this.data.baby.birth_date}" aria-label="Autre date"></span></div>
+        <div style="margin-top:10px">${ui.days(this.day, this.data.baby.birth_date)}</div>
         </div>`;
   }
 
@@ -785,6 +778,18 @@ class MeasureForm extends BaseForm {
   type = "mesure";
   constructor(ctx, entry, defaults = {}) {
     super(ctx, entry, { weight: null, length: null, head: null, ...defaults });
+    // Pas d'heure à choisir : seul le jour compte pour les courbes.
+    this.day = dayKey(this.s.ts);
+    this.origDay = this.isEdit ? this.day : null;
+  }
+
+  async save() {
+    // Jour inchangé en modification : on garde l'heure d'origine. Sinon aujourd'hui = maintenant
+    // (une heure future serait ignorée jusqu'à ce qu'elle passe), un autre jour = midi.
+    if (this.day !== this.origDay) {
+      this.s.ts = this.day === dayKey(new Date()) ? new Date().toISOString() : new Date(`${this.day}T12:00:00`).toISOString();
+    }
+    return super.save();
   }
 
   last(key) {
@@ -804,7 +809,7 @@ class MeasureForm extends BaseForm {
       ${this.field("weight", "Poids", "kg", "0.01")}
       ${this.field("length", "Taille", "cm", "0.1")}
       ${this.field("head", "Périmètre crânien", "cm", "0.1")}
-      ${ui.time(this.s.ts, "Date")}
+      <div class="field"><label>Jour</label>${ui.days(this.day, this.data.baby.birth_date)}</div>
       ${ui.note(this.s.note)}`;
   }
 

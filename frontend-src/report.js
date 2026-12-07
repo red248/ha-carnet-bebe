@@ -358,7 +358,7 @@ async function exportCsv(client) {
     lines.push(
       [
         dayKey(e.ts),
-        fmt.time(e.ts),
+        entryTime(e),
         TYPES[e.type]?.label || e.type,
         entryTitle(d, e),
         entryDetail(d, e),

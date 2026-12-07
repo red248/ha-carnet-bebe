@@ -1,6 +1,6 @@
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.4.1";
+const CB_VERSION = "0.4.2";
 
 /* Couleurs : biberons rose, repas orange, couches turquoise, sommeil violet, soins vert… */
 const TYPES = {
@@ -80,6 +80,13 @@ function mealSlot(e) {
   const d = new Date(e.ts);
   if (d.getMinutes() !== 0) return null;
   return Object.keys(MEAL_SLOTS).find((k) => MEAL_SLOTS[k].hour === d.getHours()) || null;
+}
+
+/* Heure affichée d'une entrée : le moment pour un repas, rien pour une mesure (seul le jour compte). */
+function entryTime(e) {
+  if (e.type === "repas" && mealSlot(e)) return MEAL_SLOTS[mealSlot(e)].label;
+  if (e.type === "mesure") return "";
+  return fmt.time(e.ts);
 }
 
 const UNITS = { cuilleres: "c.", g: "g", ml: "ml", pot: "pot" };

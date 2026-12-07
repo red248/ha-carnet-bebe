@@ -241,6 +241,20 @@ const ui = {
         <button class="chip" data-act="shift" data-field="${field}" data-v="-60">−1 h</button>
       </div></div>`;
   },
+  /* Jour sans heure : Aujourd'hui / Hier / avant-hier / Autre. « Autre » est un vrai champ date transparent posé
+     sur le bouton (iOS n'ouvre pas le calendrier par programme). Géré par BaseForm (act « day », champ date). */
+  days(day, min) {
+    const now = new Date();
+    const days = [0, 1, 2].map((i) => dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)));
+    const labels = ["Aujourd'hui", "Hier", fmt.dateShort(`${days[2]}T12:00:00`)];
+    const other = !days.includes(day);
+    return `<div class="seg seg-days">${days
+      .map((k, i) => `<button class="${day === k ? "on" : ""}" data-act="day" data-v="${k}">${labels[i]}</button>`)
+      .join("")}<span class="seg-other ${other ? "on" : ""}">${icon("mdi:calendar-month-outline", other ? "#fff" : "#90caf9", 17)} ${
+      other ? fmt.dateShort(`${day}T12:00:00`) : "Autre"
+    }
+        <input type="date" class="date-native" data-f="day" data-act="date-native" value="${day}" max="${days[0]}" min="${esc(min || "")}" aria-label="Autre date"></span></div>`;
+  },
   stepper(field, value, unit, step = 10) {
     return `<div class="stepper">
       <button data-act="step" data-field="${field}" data-v="${-step}" aria-label="moins">−</button>

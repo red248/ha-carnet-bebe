@@ -127,7 +127,7 @@ function entryRow(data, e, { showDay = false } = {}) {
   return `<button class="list-item" data-act="edit" data-id="${esc(e.id)}">
     ${bubble(typeIcon(e), color, 40, 21)}
     <span class="grow"><div class="t ellipsis">${esc(entryTitle(data, e))}</div>${detail ? `<div class="s ellipsis">${esc(detail)}</div>` : ""}</span>
-    <span class="time">${showDay ? `${fmt.dateShort(e.ts)} ` : ""}${e.type === "repas" && mealSlot(e) ? MEAL_SLOTS[mealSlot(e)].label : fmt.time(e.ts)}</span>
+    <span class="time">${showDay ? `${fmt.dateShort(e.ts)} ` : ""}${entryTime(e)}</span>
     ${who ? `<span class="who" title="${esc(who)}">${esc(initials(who))}</span>` : ""}
   </button>`;
 }
