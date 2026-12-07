@@ -92,6 +92,8 @@ def bottle_stats(entries: list[dict], now: datetime, tz: tzinfo) -> dict[str, An
         "today_count": 0,
         "today_consumed": 0,
         "today_prepared": 0,
+        "today_times": [],
+        "complete_days_7": 0,
         "pending": [],
         "last24": 0,
         "last": None,
@@ -125,19 +127,32 @@ def bottle_stats(entries: list[dict], now: datetime, tz: tzinfo) -> dict[str, An
         last_ts = parse_ts(past[-1]["ts"])
         if now - last_ts <= timedelta(hours=12):
             out["next_estimate"] = iso(last_ts + timedelta(seconds=median))
-    # moyennes sur les 7 derniers jours complets
-    full_days = {today - timedelta(days=i) for i in range(1, 8)}
+    # Moyennes sur les 7 derniers jours : un jour ne compte que si tous ses biberons sont remplis
+    # (un biberon sans quantité bue fausserait la moyenne vers le bas).
+    last_days = {today - timedelta(days=i) for i in range(1, 8)}
     per_day: dict[date, int] = defaultdict(int)
+    incomplete: set[date] = set()
     known = []
     for b in past:
         d = _local_day(parse_ts(b["ts"]), tz)
-        if d in full_days and b.get("consumed") is not None:
-            per_day[d] += b["consumed"]
-            known.append(b["consumed"])
-    if per_day:
-        out["avg_day_7"] = round(sum(per_day.values()) / len(per_day))
+        if d not in last_days:
+            continue
+        if b.get("consumed") is None:
+            incomplete.add(d)
+            continue
+        per_day[d] += b["consumed"]
+        known.append(b["consumed"])
+    complete = {d: ml for d, ml in per_day.items() if d not in incomplete}
+    out["complete_days_7"] = len(complete)
+    if complete:
+        out["avg_day_7"] = round(sum(complete.values()) / len(complete))
     if known:
         out["avg_bottle_7"] = round(sum(known) / len(known))
+    out["today_times"] = [
+        parse_ts(b["ts"]).astimezone(tz).strftime("%H:%M")
+        for b in past
+        if _local_day(parse_ts(b["ts"]), tz) == today
+    ]
     return out
 
 

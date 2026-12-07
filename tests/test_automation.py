@@ -35,6 +35,12 @@ async def test_machine_detection(
     hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
 ) -> None:
     """Un passage au-dessus du seuil = un biberon, pas deux en 45 min, rien au retour d'indisponibilité."""
+    # juste après le démarrage : ignoré (moyenne « 1 min » calculée sur une ou deux mesures)
+    hass.states.async_set(SENSOR, "100")
+    hass.states.async_set(SENSOR, "300")
+    await hass.async_block_till_done()
+    assert bottles(setup_entry) == []
+    freezer.tick(timedelta(minutes=4))
     hass.states.async_set(SENSOR, "unavailable")
     hass.states.async_set(SENSOR, "250")
     await hass.async_block_till_done()
@@ -67,6 +73,7 @@ async def test_bottle_prompt(
     hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
 ) -> None:
     """Question envoyée aux deux téléphones, réponse appliquée, notification effacée partout."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0) + timedelta(days=1))
     papa = async_mock_service(hass, "notify", "mobile_app_papa")
     maman = async_mock_service(hass, "notify", "mobile_app_maman")
     res = await hass.services.async_call(
@@ -106,6 +113,7 @@ async def test_completed_before_prompt(
     hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
 ) -> None:
     """Biberon complété dans le panneau avant le délai : pas de question."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0) + timedelta(days=1))
     papa = async_mock_service(hass, "notify", "mobile_app_papa")
     res = await hass.services.async_call(
         DOMAIN, "ajouter_biberon", {"prepare": 180}, blocking=True, return_response=True
@@ -167,6 +175,9 @@ async def test_default_delay_and_manual_completion(
     """Délai par défaut d'1 h ; un parent qui complète avant n'a pas de notification."""
     papa = async_mock_service(hass, "notify", "mobile_app_papa")
     client = await hass_ws_client(hass)
+    freezer.move_to(
+        dt_util.now().replace(hour=12, minute=0) + timedelta(days=1)
+    )  # en journée, après le démarrage
     hass.states.async_set(SENSOR, "100")
     hass.states.async_set(SENSOR, "250")
     await hass.async_block_till_done()
@@ -208,6 +219,9 @@ async def test_detected_bottle_time_only(
         DOMAIN, "ajouter_biberon", {"prepare": 90, "bu": 80}, blocking=True
     )
     freezer.tick(timedelta(hours=2))
+    freezer.move_to(
+        dt_util.now().replace(hour=12, minute=0) + timedelta(days=1)
+    )  # en journée, après le démarrage
     hass.states.async_set(SENSOR, "100")
     hass.states.async_set(SENSOR, "250")
     await hass.async_block_till_done()
@@ -236,6 +250,9 @@ async def test_prompt_without_amount(
 ) -> None:
     """Biberon détecté non complété au bout d'1 h : préparé et bu en une seule réponse."""
     papa = async_mock_service(hass, "notify", "mobile_app_papa")
+    freezer.move_to(
+        dt_util.now().replace(hour=12, minute=0) + timedelta(days=1)
+    )  # en journée, après le démarrage
     hass.states.async_set(SENSOR, "100")
     hass.states.async_set(SENSOR, "250")
     await hass.async_block_till_done()
@@ -256,3 +273,41 @@ async def test_prompt_without_amount(
     done = setup_entry.runtime_data.store.entries[bottle["id"]]
     assert (done["prepared"], done["consumed"]) == (150, 120)
     assert papa[-1].data["message"] == "clear_notification"
+
+
+@pytest.mark.parametrize(
+    "entry_options",
+    [{CONF_NOTIFY: ["mobile_app_papa"], CONF_NOTIFY_DELAY: 60}],
+)
+async def test_no_prompt_at_night(
+    hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Biberon de 3 h du matin non rempli : pas de notification à 4 h, il reste à compléter."""
+    papa = async_mock_service(hass, "notify", "mobile_app_papa")
+    night = (dt_util.now() + timedelta(days=1)).replace(hour=3, minute=0, second=0, microsecond=0)
+    freezer.move_to(night)
+    res = await hass.services.async_call(
+        DOMAIN, "ajouter_biberon", {"prepare": 150}, blocking=True, return_response=True
+    )
+    freezer.tick(timedelta(minutes=61))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert papa == []
+    entry = setup_entry.runtime_data.store.entries[res["id"]]
+    assert entry["consumed"] is None and entry["notified"] is True
+    assert hass.states.get("binary_sensor.leo_biberon_a_completer").state == "on"
+
+
+def test_in_quiet_hours() -> None:
+    """Plage de nuit qui passe minuit, plage de jour, désactivée."""
+    from datetime import time
+
+    from custom_components.carnet_bebe.reminders import in_quiet_hours
+
+    assert in_quiet_hours(time(23, 0), "21:00", "07:30")
+    assert in_quiet_hours(time(3, 0), "21:00", "07:30")
+    assert not in_quiet_hours(time(7, 30), "21:00", "07:30")
+    assert not in_quiet_hours(time(12, 0), "21:00", "07:30")
+    assert in_quiet_hours(time(13, 0), "12:00", "14:00")
+    assert not in_quiet_hours(time(3, 0), None, None)
+    assert not in_quiet_hours(time(3, 0), "", "")

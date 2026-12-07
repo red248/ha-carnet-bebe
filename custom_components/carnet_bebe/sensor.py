@@ -93,6 +93,10 @@ SENSORS: tuple[CarnetSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL,
         daily=True,
         value_fn=lambda s, c: s["bottles"]["today_count"],
+        attrs_fn=lambda s, c: {
+            "heures": s["bottles"]["today_times"],
+            "a_completer": len(s["bottles"]["pending"]),
+        },
     ),
     CarnetSensorDescription(
         key="lait_24h",

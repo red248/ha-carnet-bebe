@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 import logging
 import re
 from typing import Any
@@ -29,6 +29,19 @@ _LOGGER = logging.getLogger(__name__)
 ACTION_EVENT = "mobile_app_notification_action"
 PREFIX = "CARNET"
 RESCHEDULE_WINDOW = timedelta(hours=3)
+
+
+def in_quiet_hours(now: time, start: str | None, end: str | None) -> bool:
+    """Vrai si l'heure est dans la plage de nuit (qui peut passer minuit)."""
+    if not start or not end:
+        return False
+    a = time.fromisoformat(start)
+    b = time.fromisoformat(end)
+    if a == b:
+        return False
+    if a < b:
+        return a <= now < b
+    return now >= a or now < b
 
 
 def parse_amounts(text: str | None, prepared: int | None) -> tuple[int | None, int | None]:
@@ -177,6 +190,14 @@ class Reminders:
     async def _send_bottle_prompt(self, entry_id: str) -> None:
         bottle = self.store.entries.get(entry_id)
         if bottle is None or not self._wants_prompt(bottle):
+            return
+        settings = self.store.settings
+        if in_quiet_hours(
+            dt_util.now().time(), settings.get("quiet_start"), settings.get("quiet_end")
+        ):
+            # La nuit, pas de question : le biberon reste « à compléter » dans le carnet.
+            self.store.set_internal(entry_id, "notified", True)
+            _LOGGER.debug("Biberon %s : nuit, pas de notification", entry_id)
             return
         name = self.entry.title
         when = dt_util.as_local(datetime.fromisoformat(bottle["ts"])).strftime("%H:%M")

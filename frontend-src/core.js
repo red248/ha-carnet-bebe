@@ -1,8 +1,8 @@
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.3.3";
+const CB_VERSION = "0.4.0";
 
-/* Couleurs reprises de mobile-glass (tuile Biberons rose, chauffage orange, eau turquoise…). */
+/* Couleurs : biberons rose, repas orange, couches turquoise, sommeil violet, soins vert… */
 const TYPES = {
   biberon: { emoji: "🍼", icon: "mdi:baby-bottle-outline", color: "#f48fb1", label: "Biberon" },
   repas: { emoji: "🥄", icon: "mdi:silverware-spoon", color: "#ffb74d", label: "Repas" },
@@ -24,7 +24,7 @@ const STATUS = {
   eviter: { label: "À éviter", short: "À éviter", color: "#e57373" },
 };
 
-/* Icône Home Assistant (mdi) et bulle ronde façon mobile-glass. */
+/* Icône Home Assistant (mdi) et bulle ronde. */
 function icon(name, color = "currentColor", size = 22) {
   return `<ha-icon icon="${name}" style="--mdc-icon-size:${size}px;color:${color};display:inline-flex"></ha-icon>`;
 }
@@ -444,7 +444,7 @@ function entryDetail(data, e) {
 /* Feuille de style commune (panneau, carte, fenêtres). */
 const BASE_CSS = `
   :host {
-    /* Verre de mobile-glass : cartes en dégradé bleu, bord blanc à 9 %, reflet en haut, flou. */
+    /* Verre : cartes en dégradé bleu, bord blanc à 9 %, reflet en haut, flou. */
     --g-card: linear-gradient(160deg, rgba(58,86,140,.55) 0%, rgba(18,28,58,.78) 100%);
     --g-shadow: 0 12px 28px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.10);
     --g-border: 1px solid rgba(255,255,255,.09);

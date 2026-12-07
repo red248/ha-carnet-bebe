@@ -179,3 +179,19 @@ def test_summary_runs():
     assert s["counts"]["introduced"] == 1
     assert s["counts"]["tested"] == 1
     assert s["today_meals"] == 1
+
+
+def test_average_ignores_incomplete_days():
+    """Un jour avec un biberon sans quantité bue ne compte pas dans la moyenne par jour."""
+    entries = [
+        bottle(1, ts(1, 8), consumed=200),
+        bottle(2, ts(1, 14), consumed=200),
+        bottle(3, ts(2, 8), consumed=None),  # 2 déc. incomplet
+        bottle(4, ts(2, 14), consumed=150),
+        bottle(5, ts(3, 9), consumed=180),
+    ]
+    s = model.bottle_stats(entries, NOW, TZ)
+    assert s["avg_day_7"] == 400  # seul le 1er déc. est complet
+    assert s["complete_days_7"] == 1
+    assert s["avg_bottle_7"] == round((200 + 200 + 150) / 3)
+    assert s["today_times"] == ["09:00"]

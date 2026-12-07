@@ -1,4 +1,4 @@
-/* Panneau latéral « bébé » et carte Lovelace, au style de mobile-glass. */
+/* Panneau latéral « bébé » et carte Lovelace. */
 
 const TABS = [
   ["accueil", "mdi:baby-face-outline", "Aujourd'hui"],

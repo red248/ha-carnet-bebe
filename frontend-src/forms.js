@@ -26,10 +26,14 @@ class BaseForm {
   }
 
   footer() {
-    return ui.foot(this.isEdit);
+    return ui.foot(this.isEdit, "Enregistrer", this.confirmDelete);
   }
 
   handle(act, el) {
+    if (act === "cancel-delete") {
+      this.confirmDelete = false;
+      return true;
+    }
     const field = el.dataset.field;
     const v = el.dataset.v;
     if (act === "shift") {
@@ -88,7 +92,12 @@ class BaseForm {
   }
 
   async remove() {
-    if (!confirm("Supprimer cette entrée ?")) return false;
+    if (!this.confirmDelete) {
+      // 1er appui : le bouton devient « Confirmer la suppression » (pas de confirm(), bloqué par certaines apps)
+      this.confirmDelete = true;
+      this.sheet.render();
+      return false;
+    }
     const copy = { ...this.entry };
     await this.ctx.client.deleteEntry(this.entry.id);
     toast("Entrée supprimée", {
@@ -891,11 +900,15 @@ class FoodForm {
   }
 
   footer() {
-    return ui.foot(this.isEdit);
+    return ui.foot(this.isEdit, "Enregistrer", this.confirmDelete);
   }
 
   handle(act, el) {
     const v = el.dataset.v;
+    if (act === "cancel-delete") {
+      this.confirmDelete = false;
+      return true;
+    }
     if (act === "pick") this.s.cat = v;
     if (act === "toggle") {
       const set = new Set(this.s.allergens);
@@ -925,7 +938,11 @@ class FoodForm {
   }
 
   async remove() {
-    if (!confirm("Supprimer cet aliment ?")) return false;
+    if (!this.confirmDelete) {
+      this.confirmDelete = true;
+      this.sheet.render();
+      return false;
+    }
     await this.ctx.client.deleteFood(this.food.id);
     toast("Aliment supprimé");
     return true;
@@ -981,8 +998,12 @@ class SettingsForm {
       ${numf("tolerance_exposures", "« Bien toléré » après", "fois", "Nombre de prises sans réaction.")}
       ${numf("allergen_reminder_days", "Rappeler un allergène après", "jours", "Un allergène déjà introduit est signalé s'il n'a pas été redonné depuis ce délai (0 = jamais). Suivez la fréquence conseillée par votre allergologue.")}
       <div class="label" style="margin-top:22px">Navigation</div>
-      <div class="field"><label>Bouton 🏠 (en bas à gauche)</label><input type="text" data-f="home_path" value="${esc(s.home_path || "/")}" placeholder="/mobile-glass/accueil">
-        <div class="hint">Page ouverte par le bouton maison : par exemple /mobile-glass/accueil. « / » = le dashboard par défaut.</div></div>
+      <div class="field"><label>Bouton 🏠 (en bas à gauche)</label><input type="text" data-f="home_path" value="${esc(s.home_path || "/")}" placeholder="/mon-dashboard/accueil">
+        <div class="hint">Page ouverte par le bouton maison, par exemple /mon-dashboard/accueil. « / » = le dashboard par défaut.</div></div>
+      <div class="field"><label>Pas de notification la nuit</label>
+        <div class="row"><span class="muted">de</span><input type="time" data-f="quiet_start" value="${esc(s.quiet_start || "")}" style="flex:1">
+          <span class="muted">à</span><input type="time" data-f="quiet_end" value="${esc(s.quiet_end || "")}" style="flex:1"></div>
+        <div class="hint">La question « combien a-t-il bu ? » n'est pas envoyée dans cette plage : le biberon reste à compléter dans le carnet. Laisser vide pour toujours notifier.</div></div>
       <div class="label" style="margin-top:22px">Santé</div>
       <label class="switch"><input type="checkbox" data-f="vitamin_d" ${s.vitamin_d ? "checked" : ""}> Suivre la vitamine D quotidienne</label>
       ${list("medicines", "Médicaments habituels", "Proposés en raccourci (ex. Doliprane 2,4 %).")}
@@ -1035,6 +1056,8 @@ class SettingsForm {
       vitamin_d: Boolean(s.vitamin_d),
       home_path: (s.home_path || "/").trim() || "/",
       meal_slots: s.meal_slots,
+      quiet_start: (s.quiet_start || "").slice(0, 5) || null,
+      quiet_end: (s.quiet_end || "").slice(0, 5) || null,
       medicines: split(s.medicines),
     });
     toast("Réglages enregistrés");

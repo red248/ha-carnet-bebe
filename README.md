@@ -13,16 +13,16 @@ Home Assistant.
 ## Ce qu'il fait
 
 **Biberons**
-- quantité préparée **et** quantité réellement bue (« tout », « reste 30 », « la moitié », ou la valeur exacte) ;
-- biberon « à compléter » : on le note en le préparant, on indique ce qui a été bu après ;
-- détection automatique d'une machine (BabyBrezza…) par sa consommation électrique (optionnel) ;
-- notification actionnable sur les téléphones des parents : *« Combien a-t-il bu ? »* avec réponses en un
-  geste (ou saisie libre « 150 », « reste 40 ») ; la réponse de l'un efface la notification chez l'autre ;
-- lait du jour, sur 24 h glissantes, moyennes, intervalle habituel et prochain biberon estimé ;
-- graphiques : lait bu par jour (7/14/30 jours) et rythme de la semaine (biberons, repas, sommeil).
+- en deux appuis : la quantité préparée (boutons 60 → 300 ml), puis ce qui a été bu (« Tout bu », « Reste 10/20/30/50 », ou la valeur exacte), tout de suite ou plus tard ;
+- détection automatique d'une machine (BabyBrezza…) par sa consommation électrique (optionnel) : seule l'heure est notée, la quantité se choisit ensuite ;
+- notification actionnable sur les téléphones des parents si le biberon n'est pas rempli au bout d'1 h (réglable), avec une réponse libre
+  (« 150 120 » = 150 préparés, 120 bus) ; la réponse de l'un efface la notification chez l'autre ; **pas de notification la nuit** (21:00 → 07:30, réglable) ;
+- lait du jour, sur 24 h glissantes, moyennes (sur les jours complets), intervalle habituel et prochain biberon estimé ;
+- graphiques : lait bu par jour (7/14/30 jours, « ? » pour les jours aux biberons non remplis) et rythme de la semaine.
 
 **Diversification et allergies**
 - catalogue d'environ 90 aliments + vos aliments perso, rattachés aux **14 allergènes majeurs** (UE) ;
+- repas notés par moment (Midi par défaut, Soir ; Matin et Goûter activables) et par jour, sans heure à saisir ;
 - statut de chaque aliment : à découvrir, en observation, introduit, bien toléré, réaction, à éviter ;
 - **fenêtre d'observation** après un nouvel aliment (3 jours par défaut) et alertes à la saisie :
   deux nouveaux aliments dans le même repas, un autre aliment encore en observation, un allergène majeur,
@@ -40,7 +40,8 @@ Home Assistant.
 - journal complet, modifiable, avec qui a noté quoi ; export CSV et sauvegarde JSON (import possible).
 
 **Intégration à Home Assistant**
-- un **panneau** dans la barre latérale (au nom du bébé), pensé pour le téléphone et aussi pour les écrans muraux ;
+- un **panneau** dans la barre latérale (au nom du bébé), pensé pour le téléphone et aussi pour les écrans muraux,
+  avec une barre flottante et un bouton 🏠 vers le dashboard de votre choix ;
 - une **carte** pour les dashboards : `type: custom:carnet-bebe-card` ;
 - des **entités** pour vos automatisations et dashboards (voir plus bas) ;
 - un **calendrier** avec tout le journal et des lignes lisibles dans le **journal de bord** ;
@@ -56,15 +57,15 @@ Home Assistant.
 4. Optionnel (bouton **Configurer**, administrateur) : téléphones à notifier, délai de la question
    « combien a-t-il bu ? », rappel de vitamine D, capteur de puissance de la machine à biberons.
 
-Les réglages du quotidien (quantité habituelle, laits, lieux, durée d'observation, rappel des allergènes…)
-se font dans le panneau (⚙️), par n'importe quel parent.
+Les réglages du quotidien (quantités proposées, laits, lieux, repas proposés, durée d'observation, rappel des
+allergènes, nuit sans notification, page du bouton 🏠…) se font dans le panneau (⚙️), par n'importe quel parent.
 
 ## Entités (exemple pour un bébé nommé « Léo »)
 
 | Entité | Contenu |
 |---|---|
 | `sensor.leo_dernier_biberon` | heure du dernier biberon (attributs : préparé, bu, à compléter) |
-| `sensor.leo_lait_bu_aujourd_hui` / `sensor.leo_biberons_aujourd_hui` | totaux du jour |
+| `sensor.leo_lait_bu_aujourd_hui` / `sensor.leo_biberons_aujourd_hui` | totaux du jour (heures des biberons en attribut `heures`) |
 | `sensor.leo_lait_bu_sur_24_h` | lait sur 24 h glissantes, moyennes 7 jours |
 | `sensor.leo_prochain_biberon_estimation` | heure estimée du prochain biberon |
 | `sensor.leo_dernier_repas`, `sensor.leo_aliments_en_observation`, `sensor.leo_aliments_introduits` | diversification |
@@ -87,11 +88,11 @@ action: carnet_bebe.completer_biberon
 data:
   reste: 40
 
-# Repas noté depuis une automatisation ou Assist
+# Repas noté depuis une automatisation ou Assist (moment : matin, midi, gouter, soir)
 action: carnet_bebe.ajouter_repas
 data:
   aliments: ["carotte"]
-  gout: aime
+  moment: midi
 
 # Synthèse (pour un résumé du soir, un assistant…)
 action: carnet_bebe.resume

@@ -1,21 +1,12 @@
-.entry: &entry
-  config_entry_id:
-    selector:
-      config_entry:
-        integration: carnet_bebe
-.heure: &heure
-  heure:
-    selector:
-      datetime:
-.note: &note
-  note:
-    selector:
-      text:
-        multiline: true
-
 ajouter_biberon:
   fields:
-    <<: [*entry, *heure, *note]
+    config_entry_id: &id001
+      selector:
+        config_entry:
+          integration: carnet_bebe
+    heure: &id002
+      selector:
+        datetime: null
     prepare:
       example: 210
       selector:
@@ -34,17 +25,20 @@ ajouter_biberon:
           unit_of_measurement: mL
     lait:
       selector:
-        text:
+        text: null
     lieu:
       selector:
-        text:
-
-completer_biberon:
-  fields:
-    <<: *entry
-    id:
+        text: null
+    note: &id003
       selector:
         text:
+          multiline: true
+completer_biberon:
+  fields:
+    config_entry_id: *id001
+    id:
+      selector:
+        text: null
     prepare:
       selector:
         number:
@@ -66,10 +60,10 @@ completer_biberon:
           max: 1000
           step: 5
           unit_of_measurement: mL
-
 ajouter_repas:
   fields:
-    <<: [*entry, *heure, *note]
+    config_entry_id: *id001
+    heure: *id002
     aliments:
       required: true
       example: '["carotte"]'
@@ -87,24 +81,36 @@ ajouter_repas:
       selector:
         select:
           translation_key: unit
-          options: [cuilleres, g, ml, pot]
+          options:
+          - cuilleres
+          - g
+          - ml
+          - pot
     gout:
       selector:
         select:
           translation_key: acceptance
-          options: [aime, neutre, refuse]
+          options:
+          - aime
+          - neutre
+          - refuse
     moment:
       selector:
         select:
           translation_key: meal_slot
-          options: [matin, midi, gouter, soir]
+          options:
+          - matin
+          - midi
+          - gouter
+          - soir
     lieu:
       selector:
-        text:
-
+        text: null
+    note: *id003
 ajouter_reaction:
   fields:
-    <<: [*entry, *heure, *note]
+    config_entry_id: *id001
+    heure: *id002
     aliments:
       selector:
         text:
@@ -115,23 +121,26 @@ ajouter_reaction:
           translation_key: symptom
           multiple: true
           options:
-            - rougeurs_bouche
-            - plaques_urticaire
-            - eczema
-            - gonflement
-            - vomissements
-            - diarrhee
-            - sang_selles
-            - douleurs_pleurs
-            - toux_sifflement
-            - difficulte_respirer
-            - somnolence_paleur
-            - autre
+          - rougeurs_bouche
+          - plaques_urticaire
+          - eczema
+          - gonflement
+          - vomissements
+          - diarrhee
+          - sang_selles
+          - douleurs_pleurs
+          - toux_sifflement
+          - difficulte_respirer
+          - somnolence_paleur
+          - autre
     gravite:
       selector:
         select:
           translation_key: severity
-          options: [legere, moderee, severe]
+          options:
+          - legere
+          - moderee
+          - severe
     delai:
       selector:
         number:
@@ -141,42 +150,56 @@ ajouter_reaction:
           mode: box
     traitement:
       selector:
-        text:
-
+        text: null
+    note: *id003
 ajouter_couche:
   fields:
-    <<: [*entry, *heure, *note]
+    config_entry_id: *id001
+    heure: *id002
     type:
       required: true
       selector:
         select:
           translation_key: diaper
-          options: [pipi, selles, mixte]
+          options:
+          - pipi
+          - selles
+          - mixte
     aspect:
       selector:
         select:
           translation_key: stool
-          options: [liquide, mou, normal, dur]
-
+          options:
+          - liquide
+          - mou
+          - normal
+          - dur
+    note: *id003
 ajouter_soin:
   fields:
-    <<: [*entry, *heure, *note]
+    config_entry_id: *id001
+    heure: *id002
     type:
       required: true
       selector:
         select:
           translation_key: care
-          options: [vitamine_d, medicament, vaccin, autre]
+          options:
+          - vitamine_d
+          - medicament
+          - vaccin
+          - autre
     nom:
       selector:
-        text:
+        text: null
     dose:
       selector:
-        text:
-
+        text: null
+    note: *id003
 ajouter_mesure:
   fields:
-    <<: [*entry, *heure, *note]
+    config_entry_id: *id001
+    heure: *id002
     poids:
       selector:
         number:
@@ -201,10 +224,11 @@ ajouter_mesure:
           step: 0.1
           unit_of_measurement: cm
           mode: box
-
+    note: *id003
 ajouter_temperature:
   fields:
-    <<: [*entry, *heure, *note]
+    config_entry_id: *id001
+    heure: *id002
     temperature:
       required: true
       selector:
@@ -214,10 +238,11 @@ ajouter_temperature:
           step: 0.1
           unit_of_measurement: °C
           mode: box
-
+    note: *id003
 ajouter_note:
   fields:
-    <<: [*entry, *heure]
+    config_entry_id: *id001
+    heure: *id002
     texte:
       required: true
       selector:
@@ -225,31 +250,32 @@ ajouter_note:
           multiline: true
     jalon:
       selector:
-        boolean:
-
+        boolean: null
 sommeil:
   fields:
-    <<: [*entry, *heure]
+    config_entry_id: *id001
+    heure: *id002
     action:
       selector:
         select:
           translation_key: sleep_action
-          options: [basculer, debut, fin]
-
+          options:
+          - basculer
+          - debut
+          - fin
 supprimer_entree:
   fields:
-    <<: *entry
+    config_entry_id: *id001
     id:
       required: true
       selector:
-        text:
-
+        text: null
 resume:
   fields:
-    <<: *entry
+    config_entry_id: *id001
     debut:
       selector:
-        datetime:
+        datetime: null
     fin:
       selector:
-        datetime:
+        datetime: null

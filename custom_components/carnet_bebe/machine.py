@@ -23,6 +23,8 @@ from .store import CarnetStore
 
 _LOGGER = logging.getLogger(__name__)
 
+STARTUP_GRACE = timedelta(minutes=3)
+
 
 def _number(state: str | None) -> float | None:
     if state in (None, STATE_UNAVAILABLE, STATE_UNKNOWN):
@@ -46,12 +48,14 @@ class MachineWatcher:
             minutes=float(entry.options.get(CONF_MACHINE_INTERVAL, DEFAULT_MACHINE_INTERVAL))
         )
         self._unsub = None
+        self._ready_at = dt_util.utcnow()
 
     @callback
     def async_start(self) -> None:
         """Commence à surveiller le capteur (s'il est configuré)."""
         if not self.sensor:
             return
+        self._ready_at = dt_util.utcnow() + STARTUP_GRACE
         self._unsub = async_track_state_change_event(self.hass, [self.sensor], self._on_change)
 
     @callback
@@ -73,7 +77,13 @@ class MachineWatcher:
             return
         if not (before <= self.threshold < after):
             return
-        self.async_detected(dt_util.utcnow())
+        now = dt_util.utcnow()
+        # Juste après un démarrage, une moyenne « sur 1 minute » ne contient qu'une ou deux mesures :
+        # une impulsion de maintien au chaud la fait passer au-dessus du seuil (faux biberon du 05/12).
+        if now < self._ready_at:
+            _LOGGER.debug("Passage du seuil ignoré : démarrage il y a moins de %s", STARTUP_GRACE)
+            return
+        self.async_detected(now)
 
     @callback
     def async_detected(self, now: datetime) -> dict | None:

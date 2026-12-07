@@ -1,7 +1,4 @@
-/* Vues du panneau, au style de mobile-glass. Chaque fonction reçoit le panneau (p) et renvoie du HTML. */
-
-const PAGE_BG =
-  "radial-gradient(130% 70% at 50% 0%, var(--cv-page-top, #2b4f8f) 0%, var(--cv-page-mid, #16294f) 45%, var(--cv-page-bottom, #0a1328) 100%) fixed";
+/* Vues du panneau, au style « verre » (fond bleu nuit, cartes translucides). Chaque fonction reçoit le panneau (p) et renvoie du HTML. */
 
 const PANEL_CSS = `
   ${BASE_CSS}
@@ -16,7 +13,7 @@ const PANEL_CSS = `
     .grid.two { grid-template-columns: 1fr 1fr; align-items: start; }
   }
 
-  /* En-tête, comme la carte « Énergie » de mobile-glass */
+  /* En-tête : bulle d'icône, titre, pastille à droite */
   .hero { display: flex; align-items: center; gap: 14px; padding: 12px 14px; margin-bottom: 12px; }
   .hero .date { font-size: 12px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: rgba(255,255,255,.62);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -25,7 +22,7 @@ const PANEL_CSS = `
   .round { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; flex: none;
     background: rgba(8,14,30,.45); border: 1px solid rgba(255,255,255,.10); }
 
-  /* Barre flottante : mêmes mesures que g_nav dans mobile-glass (pied de vue HA : sticky à 24 px du bas,
+  /* Barre flottante, aux mesures d'un pied de vue Lovelace (sticky à 24 px du bas,
      + max(8 px, zone sûre de l'iPhone), largeur 520 px max, 8 px des bords ; carte descendue de 26 px). */
   nav.dock { position: fixed; left: 0; right: 0; z-index: 6; pointer-events: none;
     bottom: calc(24px + max(8px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))));
@@ -40,7 +37,7 @@ const PANEL_CSS = `
   nav.dock button.on { background: radial-gradient(circle at 50% 35%, rgba(66,133,244,.45), rgba(20,40,80,.9));
     border-color: rgba(100,170,255,.55); box-shadow: 0 0 18px rgba(66,165,245,.55); color: #64b5f6; }
 
-  /* Boutons d'action, comme g_act (Départ, Nuit, Aérer…) */
+  /* Boutons d'action */
   .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
   @media (min-width: 900px) { .actions { grid-template-columns: repeat(8, 1fr); } }
   .action { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 84px;
@@ -71,7 +68,7 @@ const PANEL_CSS = `
   .links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13.5px; font-weight: 700; }
   .links button { color: #90caf9; padding: 4px 0; }
 
-  /* Tuiles, comme « Conso maison » / « Chaudière » */
+  /* Tuiles : bulle d'icône, libellé, valeur */
   .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   @media (min-width: 600px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
   .tile { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 10px 12px; text-align: left; width: 100%;
@@ -188,11 +185,13 @@ function bottleBlock(p) {
   const hidden = p.st.allPending ? 0 : Math.max(0, allPending.length - 2);
   const pending = hidden ? allPending.slice(0, 2) : allPending;
   const items = pending.map((e) => {
-    const when = `${fmt.time(e.ts)}${e.auto ? " · détecté" : ""}`;
+    const label = fmt.day(e.ts);
+    const of = label === "Aujourd'hui" ? "de " : label === "Hier" ? "d'hier, " : `du ${label.toLowerCase()}, `;
+    const when = `${of}${fmt.time(e.ts)}${e.auto ? " · détecté" : ""}`;
     if (!e.prepared || p.st.fixQty === e.id) {
       return `<div class="bib-item">
         <div class="bib-head">${bubble(TYPES.biberon.icon, TYPES.biberon.color, 38, 21)}
-          <span class="grow"><div class="t">Biberon de ${when}</div><div class="s">${e.prepared ? `Corriger les ${e.prepared} ml` : "Quelle quantité ?"}</div></span></div>
+          <span class="grow"><div class="t">Biberon ${when}</div><div class="s">${e.prepared ? `Corriger les ${e.prepared} ml` : "Quelle quantité ?"}</div></span></div>
         ${qtyGrid(d, "set-qty", e.id)}
         <div class="links"><button data-act="edit" data-id="${e.id}">Modifier l'heure, le lieu…</button>${e.prepared ? `<button data-act="fix-qty" data-id="">Annuler</button>` : ""}</div>
       </div>`;
@@ -201,7 +200,7 @@ function bottleBlock(p) {
     const rests = [10, 20, 30, 50].filter((r) => r < prepared);
     return `<div class="bib-item">
       <div class="bib-head">${bubble(TYPES.biberon.icon, TYPES.biberon.color, 38, 21)}
-        <span class="grow"><div class="t">Biberon de ${when}</div><div class="s">Combien ${esc(d.baby.name)} a bu ?</div></span>
+        <span class="grow"><div class="t">Biberon ${when}</div><div class="s">Combien ${esc(d.baby.name)} a bu ?</div></span>
         <button class="pill" data-act="fix-qty" data-id="${e.id}" title="Changer la quantité">${prepared} ml ${icon("mdi:pencil", "#90caf9", 15)}</button></div>
       <div class="drink">
         <button class="all" data-act="drink" data-id="${e.id}" data-v="all">Tout bu · ${prepared} ml</button>
@@ -313,7 +312,9 @@ function viewBottles(p) {
   const n = p.st.bottleDays;
   const series = s.series.slice(-n);
   const past = series.slice(0, -1).filter((r) => r.bottles);
-  const avgDay = past.length ? Math.round(past.reduce((a, r) => a + r.consumed, 0) / past.length) : null;
+  // un jour avec des biberons non remplis ne compte pas dans la moyenne de lait (sinon elle chute)
+  const complete = past.filter((r) => !r.pending);
+  const avgDay = complete.length ? Math.round(complete.reduce((a, r) => a + r.consumed, 0) / complete.length) : null;
   const avgCount = past.length ? past.reduce((a, r) => a + r.bottles, 0) / past.length : null;
   const known = d.entries.filter((e) => e.type === "biberon" && e.consumed !== null && e.consumed !== undefined && Date.now() - new Date(e.ts) < n * DAY);
   const avgBottle = known.length ? Math.round(known.reduce((a, e) => a + e.consumed, 0) / known.length) : null;
@@ -330,10 +331,11 @@ function viewBottles(p) {
           .join("")}</div>
         ${bottleBars(series)}
         <div class="legend"><span><span class="dot" style="background:${TYPES.biberon.color}"></span> bu</span>
-          <span><span class="dot" style="background:${tint(TYPES.biberon.color, 30)}"></span> resté dans le biberon</span><span>– – moyenne</span></div>
+          <span><span class="dot" style="background:${tint(TYPES.biberon.color, 30)}"></span> resté dans le biberon</span><span>– – moyenne</span>
+          ${series.some((r) => r.pending) ? `<span>? = biberons non remplis</span>` : ""}</div>
       </div>
       <div class="card"><div class="tiles">
-        ${stat("mdi:cup-water", "Moyenne / jour", `${avgDay ?? "—"} <small>ml</small>`, `${n} derniers jours`)}
+        ${stat("mdi:cup-water", "Moyenne / jour", `${avgDay ?? "—"} <small>ml</small>`, complete.length ? `${complete.length} jour${complete.length > 1 ? "s" : ""} complet${complete.length > 1 ? "s" : ""}` : "aucun jour complet")}
         ${stat(TYPES.biberon.icon, "Moyenne / biberon", `${avgBottle ?? "—"} <small>ml</small>`, left !== null ? `reste ${left} ml en moyenne` : "")}
         ${stat("mdi:counter", "Biberons / jour", avgCount !== null ? fmt.num(avgCount) : "—", s.bottles.median_interval_min ? `toutes les ${fmt.dur(s.bottles.median_interval_min)}` : "")}
         ${stat("mdi:clock-outline", "Sur 24 h", `${s.bottles.last24} <small>ml</small>`, avgDay ? `${Math.round((s.bottles.last24 / avgDay) * 100)} % de la moyenne` : "")}

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "carnet_bebe"
-VERSION: Final = "0.3.3"
+VERSION: Final = "0.4.0"
 
 STORAGE_VERSION: Final = 1
 STORAGE_PREFIX: Final = DOMAIN  # fichier .storage/carnet_bebe.<storage_id>
@@ -116,5 +116,7 @@ DEFAULT_SETTINGS: Final = {
     "vitamin_d": True,
     "home_path": "/",
     "meal_slots": ["midi", "soir"],
+    "quiet_start": "21:00",
+    "quiet_end": "07:30",
     "medicines": [],
 }

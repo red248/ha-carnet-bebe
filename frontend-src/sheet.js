@@ -35,6 +35,7 @@ const SHEET_CSS = `
   }
   .foot .btn { flex: 1; }
   .foot .btn.danger { flex: 0 0 auto; }
+  .btn.danger-solid { background: linear-gradient(160deg, #ef5350, #c62828); border-color: rgba(255,255,255,.18); color: #fff; }
   .field { margin-bottom: 18px; }
   .field > label, .label { display: block; font-size: 12.5px; font-weight: 700; color: rgba(255,255,255,.72); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .5px; }
   .input, input[type=text], input[type=number], input[type=datetime-local], input[type=date], input[type=search], textarea, select {
@@ -259,7 +260,11 @@ const ui = {
   note(value, label = "Note") {
     return `<div class="field"><label>${label}</label><textarea data-f="note" placeholder="Facultatif">${esc(value || "")}</textarea></div>`;
   },
-  foot(isEdit, label = "Enregistrer") {
+  foot(isEdit, label = "Enregistrer", confirming = false) {
+    if (confirming) {
+      return `<button class="btn" data-act="cancel-delete">Annuler</button>
+        <button class="btn danger-solid" data-act="delete">Confirmer la suppression</button>`;
+    }
     return `${isEdit ? `<button class="btn danger" data-act="delete">Supprimer</button>` : ""}
       <button class="btn primary" data-act="save">${label}</button>`;
   },

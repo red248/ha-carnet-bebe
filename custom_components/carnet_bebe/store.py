@@ -160,6 +160,8 @@ SETTINGS_SCHEMA = vol.Schema(
         vol.Optional("allergen_reminder_days"): vol.All(vol.Coerce(int), vol.Range(min=0, max=60)),
         vol.Optional("vitamin_d"): bool,
         vol.Optional("meal_slots"): vol.All([vol.In(MEAL_SLOTS)], vol.Length(min=1), vol.Unique()),
+        vol.Optional("quiet_start"): vol.Any(None, "", vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$")),
+        vol.Optional("quiet_end"): vol.Any(None, "", vol.Match(r"^([01]\d|2[0-3]):[0-5]\d$")),
         vol.Optional("home_path"): vol.All(
             str, vol.Strip, vol.Match(r"^/[^\s]*$"), vol.Length(max=120)
         ),

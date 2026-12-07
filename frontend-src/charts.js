@@ -15,7 +15,7 @@ function bottleBars(series, { height = 190 } = {}) {
   const scale = (v) => ((H - top - bottom) * v) / max;
   const bw = (W - left - right) / n;
   const gap = Math.min(6, bw * 0.25);
-  const past = series.slice(0, -1).filter((r) => r.bottles);
+  const past = series.slice(0, -1).filter((r) => r.bottles && !r.pending);
   const avg = past.length ? past.reduce((a, r) => a + r.consumed, 0) / past.length : null;
   let bars = "";
   series.forEach((r, i) => {
@@ -28,8 +28,13 @@ function bottleBars(series, { height = 190 } = {}) {
     const isToday = i === n - 1;
     bars += `<rect x="${x}" y="${base - c - leftover}" width="${w}" height="${leftover}" rx="3" fill="${tint(TYPES.biberon.color, 28)}"/>`;
     bars += `<rect x="${x}" y="${base - c}" width="${w}" height="${c}" rx="3" fill="${TYPES.biberon.color}" ${isToday ? 'fill-opacity=".65"' : ""}/>`;
-    if (n <= 14 && r.consumed) {
-      bars += `<text x="${x + w / 2}" y="${base - c - leftover - 4}" text-anchor="middle" style="${CHART_TEXT};font-weight:600">${r.consumed}</text>`;
+    if (r.pending) {
+      // biberons non remplis : barre en pointillés jusqu'au total connu + « ? »
+      bars += `<rect x="${x + 1}" y="${base - Math.max(c + leftover, 18)}" width="${w - 2}" height="${Math.max(c + leftover, 18)}" rx="3" fill="none" stroke="${TYPES.biberon.color}" stroke-opacity=".6" stroke-dasharray="3 3"/>`;
+    }
+    if (n <= 14 && (r.consumed || r.pending)) {
+      const label = `${r.consumed || ""}${r.pending ? `${r.consumed ? " " : ""}?` : ""}`;
+      bars += `<text x="${x + w / 2}" y="${base - Math.max(c + leftover, r.pending ? 18 : 0) - 4}" text-anchor="middle" style="${CHART_TEXT};font-weight:600">${label}</text>`;
     }
     const every = n > 14 ? 5 : 1;
     if ((n - 1 - i) % every === 0) {

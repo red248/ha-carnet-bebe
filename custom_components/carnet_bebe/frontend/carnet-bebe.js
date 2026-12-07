@@ -3,9 +3,9 @@
 /* ===== core.js ===== */
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.3.3";
+const CB_VERSION = "0.4.0";
 
-/* Couleurs reprises de mobile-glass (tuile Biberons rose, chauffage orange, eau turquoise…). */
+/* Couleurs : biberons rose, repas orange, couches turquoise, sommeil violet, soins vert… */
 const TYPES = {
   biberon: { emoji: "🍼", icon: "mdi:baby-bottle-outline", color: "#f48fb1", label: "Biberon" },
   repas: { emoji: "🥄", icon: "mdi:silverware-spoon", color: "#ffb74d", label: "Repas" },
@@ -27,7 +27,7 @@ const STATUS = {
   eviter: { label: "À éviter", short: "À éviter", color: "#e57373" },
 };
 
-/* Icône Home Assistant (mdi) et bulle ronde façon mobile-glass. */
+/* Icône Home Assistant (mdi) et bulle ronde. */
 function icon(name, color = "currentColor", size = 22) {
   return `<ha-icon icon="${name}" style="--mdc-icon-size:${size}px;color:${color};display:inline-flex"></ha-icon>`;
 }
@@ -447,7 +447,7 @@ function entryDetail(data, e) {
 /* Feuille de style commune (panneau, carte, fenêtres). */
 const BASE_CSS = `
   :host {
-    /* Verre de mobile-glass : cartes en dégradé bleu, bord blanc à 9 %, reflet en haut, flou. */
+    /* Verre : cartes en dégradé bleu, bord blanc à 9 %, reflet en haut, flou. */
     --g-card: linear-gradient(160deg, rgba(58,86,140,.55) 0%, rgba(18,28,58,.78) 100%);
     --g-shadow: 0 12px 28px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.10);
     --g-border: 1px solid rgba(255,255,255,.09);
@@ -576,6 +576,7 @@ const SHEET_CSS = `
   }
   .foot .btn { flex: 1; }
   .foot .btn.danger { flex: 0 0 auto; }
+  .btn.danger-solid { background: linear-gradient(160deg, #ef5350, #c62828); border-color: rgba(255,255,255,.18); color: #fff; }
   .field { margin-bottom: 18px; }
   .field > label, .label { display: block; font-size: 12.5px; font-weight: 700; color: rgba(255,255,255,.72); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .5px; }
   .input, input[type=text], input[type=number], input[type=datetime-local], input[type=date], input[type=search], textarea, select {
@@ -800,7 +801,11 @@ const ui = {
   note(value, label = "Note") {
     return `<div class="field"><label>${label}</label><textarea data-f="note" placeholder="Facultatif">${esc(value || "")}</textarea></div>`;
   },
-  foot(isEdit, label = "Enregistrer") {
+  foot(isEdit, label = "Enregistrer", confirming = false) {
+    if (confirming) {
+      return `<button class="btn" data-act="cancel-delete">Annuler</button>
+        <button class="btn danger-solid" data-act="delete">Confirmer la suppression</button>`;
+    }
     return `${isEdit ? `<button class="btn danger" data-act="delete">Supprimer</button>` : ""}
       <button class="btn primary" data-act="save">${label}</button>`;
   },
@@ -830,7 +835,7 @@ function bottleBars(series, { height = 190 } = {}) {
   const scale = (v) => ((H - top - bottom) * v) / max;
   const bw = (W - left - right) / n;
   const gap = Math.min(6, bw * 0.25);
-  const past = series.slice(0, -1).filter((r) => r.bottles);
+  const past = series.slice(0, -1).filter((r) => r.bottles && !r.pending);
   const avg = past.length ? past.reduce((a, r) => a + r.consumed, 0) / past.length : null;
   let bars = "";
   series.forEach((r, i) => {
@@ -843,8 +848,13 @@ function bottleBars(series, { height = 190 } = {}) {
     const isToday = i === n - 1;
     bars += `<rect x="${x}" y="${base - c - leftover}" width="${w}" height="${leftover}" rx="3" fill="${tint(TYPES.biberon.color, 28)}"/>`;
     bars += `<rect x="${x}" y="${base - c}" width="${w}" height="${c}" rx="3" fill="${TYPES.biberon.color}" ${isToday ? 'fill-opacity=".65"' : ""}/>`;
-    if (n <= 14 && r.consumed) {
-      bars += `<text x="${x + w / 2}" y="${base - c - leftover - 4}" text-anchor="middle" style="${CHART_TEXT};font-weight:600">${r.consumed}</text>`;
+    if (r.pending) {
+      // biberons non remplis : barre en pointillés jusqu'au total connu + « ? »
+      bars += `<rect x="${x + 1}" y="${base - Math.max(c + leftover, 18)}" width="${w - 2}" height="${Math.max(c + leftover, 18)}" rx="3" fill="none" stroke="${TYPES.biberon.color}" stroke-opacity=".6" stroke-dasharray="3 3"/>`;
+    }
+    if (n <= 14 && (r.consumed || r.pending)) {
+      const label = `${r.consumed || ""}${r.pending ? `${r.consumed ? " " : ""}?` : ""}`;
+      bars += `<text x="${x + w / 2}" y="${base - Math.max(c + leftover, r.pending ? 18 : 0) - 4}" text-anchor="middle" style="${CHART_TEXT};font-weight:600">${label}</text>`;
     }
     const every = n > 14 ? 5 : 1;
     if ((n - 1 - i) % every === 0) {
@@ -1014,10 +1024,14 @@ class BaseForm {
   }
 
   footer() {
-    return ui.foot(this.isEdit);
+    return ui.foot(this.isEdit, "Enregistrer", this.confirmDelete);
   }
 
   handle(act, el) {
+    if (act === "cancel-delete") {
+      this.confirmDelete = false;
+      return true;
+    }
     const field = el.dataset.field;
     const v = el.dataset.v;
     if (act === "shift") {
@@ -1076,7 +1090,12 @@ class BaseForm {
   }
 
   async remove() {
-    if (!confirm("Supprimer cette entrée ?")) return false;
+    if (!this.confirmDelete) {
+      // 1er appui : le bouton devient « Confirmer la suppression » (pas de confirm(), bloqué par certaines apps)
+      this.confirmDelete = true;
+      this.sheet.render();
+      return false;
+    }
     const copy = { ...this.entry };
     await this.ctx.client.deleteEntry(this.entry.id);
     toast("Entrée supprimée", {
@@ -1879,11 +1898,15 @@ class FoodForm {
   }
 
   footer() {
-    return ui.foot(this.isEdit);
+    return ui.foot(this.isEdit, "Enregistrer", this.confirmDelete);
   }
 
   handle(act, el) {
     const v = el.dataset.v;
+    if (act === "cancel-delete") {
+      this.confirmDelete = false;
+      return true;
+    }
     if (act === "pick") this.s.cat = v;
     if (act === "toggle") {
       const set = new Set(this.s.allergens);
@@ -1913,7 +1936,11 @@ class FoodForm {
   }
 
   async remove() {
-    if (!confirm("Supprimer cet aliment ?")) return false;
+    if (!this.confirmDelete) {
+      this.confirmDelete = true;
+      this.sheet.render();
+      return false;
+    }
     await this.ctx.client.deleteFood(this.food.id);
     toast("Aliment supprimé");
     return true;
@@ -1969,8 +1996,12 @@ class SettingsForm {
       ${numf("tolerance_exposures", "« Bien toléré » après", "fois", "Nombre de prises sans réaction.")}
       ${numf("allergen_reminder_days", "Rappeler un allergène après", "jours", "Un allergène déjà introduit est signalé s'il n'a pas été redonné depuis ce délai (0 = jamais). Suivez la fréquence conseillée par votre allergologue.")}
       <div class="label" style="margin-top:22px">Navigation</div>
-      <div class="field"><label>Bouton 🏠 (en bas à gauche)</label><input type="text" data-f="home_path" value="${esc(s.home_path || "/")}" placeholder="/mobile-glass/accueil">
-        <div class="hint">Page ouverte par le bouton maison : par exemple /mobile-glass/accueil. « / » = le dashboard par défaut.</div></div>
+      <div class="field"><label>Bouton 🏠 (en bas à gauche)</label><input type="text" data-f="home_path" value="${esc(s.home_path || "/")}" placeholder="/mon-dashboard/accueil">
+        <div class="hint">Page ouverte par le bouton maison, par exemple /mon-dashboard/accueil. « / » = le dashboard par défaut.</div></div>
+      <div class="field"><label>Pas de notification la nuit</label>
+        <div class="row"><span class="muted">de</span><input type="time" data-f="quiet_start" value="${esc(s.quiet_start || "")}" style="flex:1">
+          <span class="muted">à</span><input type="time" data-f="quiet_end" value="${esc(s.quiet_end || "")}" style="flex:1"></div>
+        <div class="hint">La question « combien a-t-il bu ? » n'est pas envoyée dans cette plage : le biberon reste à compléter dans le carnet. Laisser vide pour toujours notifier.</div></div>
       <div class="label" style="margin-top:22px">Santé</div>
       <label class="switch"><input type="checkbox" data-f="vitamin_d" ${s.vitamin_d ? "checked" : ""}> Suivre la vitamine D quotidienne</label>
       ${list("medicines", "Médicaments habituels", "Proposés en raccourci (ex. Doliprane 2,4 %).")}
@@ -2023,6 +2054,8 @@ class SettingsForm {
       vitamin_d: Boolean(s.vitamin_d),
       home_path: (s.home_path || "/").trim() || "/",
       meal_slots: s.meal_slots,
+      quiet_start: (s.quiet_start || "").slice(0, 5) || null,
+      quiet_end: (s.quiet_end || "").slice(0, 5) || null,
       medicines: split(s.medicines),
     });
     toast("Réglages enregistrés");
@@ -2051,10 +2084,7 @@ function openEntry(ctx, entryOrType, defaults = {}) {
 }
 
 /* ===== views.js ===== */
-/* Vues du panneau, au style de mobile-glass. Chaque fonction reçoit le panneau (p) et renvoie du HTML. */
-
-const PAGE_BG =
-  "radial-gradient(130% 70% at 50% 0%, var(--cv-page-top, #2b4f8f) 0%, var(--cv-page-mid, #16294f) 45%, var(--cv-page-bottom, #0a1328) 100%) fixed";
+/* Vues du panneau, au style « verre » (fond bleu nuit, cartes translucides). Chaque fonction reçoit le panneau (p) et renvoie du HTML. */
 
 const PANEL_CSS = `
   ${BASE_CSS}
@@ -2069,7 +2099,7 @@ const PANEL_CSS = `
     .grid.two { grid-template-columns: 1fr 1fr; align-items: start; }
   }
 
-  /* En-tête, comme la carte « Énergie » de mobile-glass */
+  /* En-tête : bulle d'icône, titre, pastille à droite */
   .hero { display: flex; align-items: center; gap: 14px; padding: 12px 14px; margin-bottom: 12px; }
   .hero .date { font-size: 12px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase; color: rgba(255,255,255,.62);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2078,7 +2108,7 @@ const PANEL_CSS = `
   .round { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; flex: none;
     background: rgba(8,14,30,.45); border: 1px solid rgba(255,255,255,.10); }
 
-  /* Barre flottante : mêmes mesures que g_nav dans mobile-glass (pied de vue HA : sticky à 24 px du bas,
+  /* Barre flottante, aux mesures d'un pied de vue Lovelace (sticky à 24 px du bas,
      + max(8 px, zone sûre de l'iPhone), largeur 520 px max, 8 px des bords ; carte descendue de 26 px). */
   nav.dock { position: fixed; left: 0; right: 0; z-index: 6; pointer-events: none;
     bottom: calc(24px + max(8px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))));
@@ -2093,7 +2123,7 @@ const PANEL_CSS = `
   nav.dock button.on { background: radial-gradient(circle at 50% 35%, rgba(66,133,244,.45), rgba(20,40,80,.9));
     border-color: rgba(100,170,255,.55); box-shadow: 0 0 18px rgba(66,165,245,.55); color: #64b5f6; }
 
-  /* Boutons d'action, comme g_act (Départ, Nuit, Aérer…) */
+  /* Boutons d'action */
   .actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
   @media (min-width: 900px) { .actions { grid-template-columns: repeat(8, 1fr); } }
   .action { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; height: 84px;
@@ -2124,7 +2154,7 @@ const PANEL_CSS = `
   .links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; font-size: 13.5px; font-weight: 700; }
   .links button { color: #90caf9; padding: 4px 0; }
 
-  /* Tuiles, comme « Conso maison » / « Chaudière » */
+  /* Tuiles : bulle d'icône, libellé, valeur */
   .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
   @media (min-width: 600px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
   .tile { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 10px 12px; text-align: left; width: 100%;
@@ -2241,11 +2271,13 @@ function bottleBlock(p) {
   const hidden = p.st.allPending ? 0 : Math.max(0, allPending.length - 2);
   const pending = hidden ? allPending.slice(0, 2) : allPending;
   const items = pending.map((e) => {
-    const when = `${fmt.time(e.ts)}${e.auto ? " · détecté" : ""}`;
+    const label = fmt.day(e.ts);
+    const of = label === "Aujourd'hui" ? "de " : label === "Hier" ? "d'hier, " : `du ${label.toLowerCase()}, `;
+    const when = `${of}${fmt.time(e.ts)}${e.auto ? " · détecté" : ""}`;
     if (!e.prepared || p.st.fixQty === e.id) {
       return `<div class="bib-item">
         <div class="bib-head">${bubble(TYPES.biberon.icon, TYPES.biberon.color, 38, 21)}
-          <span class="grow"><div class="t">Biberon de ${when}</div><div class="s">${e.prepared ? `Corriger les ${e.prepared} ml` : "Quelle quantité ?"}</div></span></div>
+          <span class="grow"><div class="t">Biberon ${when}</div><div class="s">${e.prepared ? `Corriger les ${e.prepared} ml` : "Quelle quantité ?"}</div></span></div>
         ${qtyGrid(d, "set-qty", e.id)}
         <div class="links"><button data-act="edit" data-id="${e.id}">Modifier l'heure, le lieu…</button>${e.prepared ? `<button data-act="fix-qty" data-id="">Annuler</button>` : ""}</div>
       </div>`;
@@ -2254,7 +2286,7 @@ function bottleBlock(p) {
     const rests = [10, 20, 30, 50].filter((r) => r < prepared);
     return `<div class="bib-item">
       <div class="bib-head">${bubble(TYPES.biberon.icon, TYPES.biberon.color, 38, 21)}
-        <span class="grow"><div class="t">Biberon de ${when}</div><div class="s">Combien ${esc(d.baby.name)} a bu ?</div></span>
+        <span class="grow"><div class="t">Biberon ${when}</div><div class="s">Combien ${esc(d.baby.name)} a bu ?</div></span>
         <button class="pill" data-act="fix-qty" data-id="${e.id}" title="Changer la quantité">${prepared} ml ${icon("mdi:pencil", "#90caf9", 15)}</button></div>
       <div class="drink">
         <button class="all" data-act="drink" data-id="${e.id}" data-v="all">Tout bu · ${prepared} ml</button>
@@ -2366,7 +2398,9 @@ function viewBottles(p) {
   const n = p.st.bottleDays;
   const series = s.series.slice(-n);
   const past = series.slice(0, -1).filter((r) => r.bottles);
-  const avgDay = past.length ? Math.round(past.reduce((a, r) => a + r.consumed, 0) / past.length) : null;
+  // un jour avec des biberons non remplis ne compte pas dans la moyenne de lait (sinon elle chute)
+  const complete = past.filter((r) => !r.pending);
+  const avgDay = complete.length ? Math.round(complete.reduce((a, r) => a + r.consumed, 0) / complete.length) : null;
   const avgCount = past.length ? past.reduce((a, r) => a + r.bottles, 0) / past.length : null;
   const known = d.entries.filter((e) => e.type === "biberon" && e.consumed !== null && e.consumed !== undefined && Date.now() - new Date(e.ts) < n * DAY);
   const avgBottle = known.length ? Math.round(known.reduce((a, e) => a + e.consumed, 0) / known.length) : null;
@@ -2383,10 +2417,11 @@ function viewBottles(p) {
           .join("")}</div>
         ${bottleBars(series)}
         <div class="legend"><span><span class="dot" style="background:${TYPES.biberon.color}"></span> bu</span>
-          <span><span class="dot" style="background:${tint(TYPES.biberon.color, 30)}"></span> resté dans le biberon</span><span>– – moyenne</span></div>
+          <span><span class="dot" style="background:${tint(TYPES.biberon.color, 30)}"></span> resté dans le biberon</span><span>– – moyenne</span>
+          ${series.some((r) => r.pending) ? `<span>? = biberons non remplis</span>` : ""}</div>
       </div>
       <div class="card"><div class="tiles">
-        ${stat("mdi:cup-water", "Moyenne / jour", `${avgDay ?? "—"} <small>ml</small>`, `${n} derniers jours`)}
+        ${stat("mdi:cup-water", "Moyenne / jour", `${avgDay ?? "—"} <small>ml</small>`, complete.length ? `${complete.length} jour${complete.length > 1 ? "s" : ""} complet${complete.length > 1 ? "s" : ""}` : "aucun jour complet")}
         ${stat(TYPES.biberon.icon, "Moyenne / biberon", `${avgBottle ?? "—"} <small>ml</small>`, left !== null ? `reste ${left} ml en moyenne` : "")}
         ${stat("mdi:counter", "Biberons / jour", avgCount !== null ? fmt.num(avgCount) : "—", s.bottles.median_interval_min ? `toutes les ${fmt.dur(s.bottles.median_interval_min)}` : "")}
         ${stat("mdi:clock-outline", "Sur 24 h", `${s.bottles.last24} <small>ml</small>`, avgDay ? `${Math.round((s.bottles.last24 / avgDay) * 100)} % de la moyenne` : "")}
@@ -2925,7 +2960,20 @@ class ReportSheet {
   }
 }
 
-function downloadFile(name, content, mime) {
+async function downloadFile(name, content, mime) {
+  // Sur téléphone, la feuille « Partager » d'iOS (Enregistrer dans Fichiers, Mail…) : un téléchargement
+  // peut être ignoré par l'app Home Assistant. Sur ordinateur, téléchargement classique.
+  if (matchMedia("(pointer: coarse)").matches && navigator.canShare) {
+    const file = new File([content], name, { type: mime });
+    if (navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name });
+        return;
+      } catch (err) {
+        if (err.name === "AbortError") return;
+      }
+    }
+  }
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -2961,12 +3009,12 @@ async function exportCsv(client) {
         .join(";"),
     );
   }
-  downloadFile(`carnet-${fold(d.baby.name)}-${dayKey(new Date())}.csv`, `﻿${lines.join("\r\n")}`, "text/csv");
+  await downloadFile(`carnet-${fold(d.baby.name)}-${dayKey(new Date())}.csv`, `﻿${lines.join("\r\n")}`, "text/csv");
 }
 
 async function exportJson(client) {
   const data = await client.exportData();
-  downloadFile(`carnet-${fold(client.data.baby.name)}-${dayKey(new Date())}.json`, JSON.stringify(data, null, 1), "application/json");
+  await downloadFile(`carnet-${fold(client.data.baby.name)}-${dayKey(new Date())}.json`, JSON.stringify(data, null, 1), "application/json");
 }
 
 function importJson(client) {
@@ -2988,7 +3036,7 @@ function importJson(client) {
 }
 
 /* ===== panel.js ===== */
-/* Panneau latéral « bébé » et carte Lovelace, au style de mobile-glass. */
+/* Panneau latéral « bébé » et carte Lovelace. */
 
 const TABS = [
   ["accueil", "mdi:baby-face-outline", "Aujourd'hui"],

@@ -322,7 +322,20 @@ class ReportSheet {
   }
 }
 
-function downloadFile(name, content, mime) {
+async function downloadFile(name, content, mime) {
+  // Sur téléphone, la feuille « Partager » d'iOS (Enregistrer dans Fichiers, Mail…) : un téléchargement
+  // peut être ignoré par l'app Home Assistant. Sur ordinateur, téléchargement classique.
+  if (matchMedia("(pointer: coarse)").matches && navigator.canShare) {
+    const file = new File([content], name, { type: mime });
+    if (navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name });
+        return;
+      } catch (err) {
+        if (err.name === "AbortError") return;
+      }
+    }
+  }
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -358,12 +371,12 @@ async function exportCsv(client) {
         .join(";"),
     );
   }
-  downloadFile(`carnet-${fold(d.baby.name)}-${dayKey(new Date())}.csv`, `﻿${lines.join("\r\n")}`, "text/csv");
+  await downloadFile(`carnet-${fold(d.baby.name)}-${dayKey(new Date())}.csv`, `﻿${lines.join("\r\n")}`, "text/csv");
 }
 
 async function exportJson(client) {
   const data = await client.exportData();
-  downloadFile(`carnet-${fold(client.data.baby.name)}-${dayKey(new Date())}.json`, JSON.stringify(data, null, 1), "application/json");
+  await downloadFile(`carnet-${fold(client.data.baby.name)}-${dayKey(new Date())}.json`, JSON.stringify(data, null, 1), "application/json");
 }
 
 function importJson(client) {
