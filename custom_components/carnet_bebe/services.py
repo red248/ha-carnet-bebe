@@ -17,6 +17,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -99,9 +100,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def ajouter_biberon(call: ServiceCall) -> ServiceResponse:
         store = _runtime(hass, call).store
         settings = store.settings
+        dose = call.data.get("reglage")
+        if dose is None and "prepare" not in call.data:
+            dose = store.default_dose()
+        prepared = call.data.get("prepare", store.volume(dose))
+        consumed = call.data.get("bu")
+        if consumed is None and "reste" in call.data and prepared is not None:
+            consumed = max(prepared - call.data["reste"], 0)
         data = {
-            "prepared": call.data.get("prepare", store.default_bottle_ml()),
-            "consumed": call.data.get("bu"),
+            "dose": dose,
+            "prepared": prepared,
+            "consumed": consumed,
             "milk": call.data.get("lait") or (settings.get("milks") or [None])[0],
             "place": call.data.get("lieu") or (settings.get("places") or [None])[0],
         }
@@ -117,7 +126,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
         )
         if bottle is None or bottle["type"] != T_BOTTLE:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_bottle")
-        prepared = call.data.get("prepare", bottle.get("prepared"))
+        dose = call.data.get("reglage", bottle.get("dose"))
+        if "prepare" in call.data:
+            prepared = call.data["prepare"]
+        elif "reglage" in call.data:
+            prepared = store.volume(dose)
+        else:
+            prepared = bottle.get("prepared")
         if "bu" in call.data:
             consumed = call.data["bu"]
         elif prepared is None:
@@ -127,9 +142,15 @@ def async_setup_services(hass: HomeAssistant) -> None:
         else:
             consumed = prepared
         store.update_entry(
-            bottle["id"], {"prepared": prepared, "consumed": consumed}, await _user(hass, call)
+            bottle["id"],
+            {"dose": dose, "prepared": prepared, "consumed": consumed, "unknown": False},
+            await _user(hass, call),
         )
-        return {"id": bottle["id"], "prepare": prepared, "bu": consumed}
+        return {"id": bottle["id"], "reglage": dose, "prepare": prepared, "bu": consumed}
+
+    async def convertir_biberons(call: ServiceCall) -> ServiceResponse:
+        store = _runtime(hass, call).store
+        return {"convertis": store.convert_bottles(call.data.get("coefficient"))}
 
     async def ajouter_repas(call: ServiceCall) -> ServiceResponse:
         items = [
@@ -295,8 +316,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
         schema=vol.Schema(
             {
                 **BASE,
+                vol.Optional("reglage"): ml,
                 vol.Optional("prepare"): ml,
-                vol.Optional("bu"): ml,
+                vol.Exclusive("bu", "quantite"): ml,
+                vol.Exclusive("reste", "quantite"): ml,
                 vol.Optional("lait"): cv.string,
                 vol.Optional("lieu"): cv.string,
             }
@@ -311,9 +334,23 @@ def async_setup_services(hass: HomeAssistant) -> None:
             {
                 vol.Optional(ATTR_ENTRY): cv.string,
                 vol.Optional("id"): cv.string,
+                vol.Optional("reglage"): ml,
                 vol.Optional("prepare"): ml,
                 vol.Exclusive("bu", "quantite"): ml,
                 vol.Exclusive("reste", "quantite"): ml,
+            }
+        ),
+        supports_response=opt_resp,
+    )
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "convertir_biberons",
+        convertir_biberons,
+        schema=vol.Schema(
+            {
+                vol.Optional(ATTR_ENTRY): cv.string,
+                vol.Optional("coefficient"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=2)),
             }
         ),
         supports_response=opt_resp,

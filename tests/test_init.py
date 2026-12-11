@@ -245,7 +245,7 @@ async def test_calendar(hass: HomeAssistant, setup_entry, hass_client) -> None:
     )
     events = await resp.json()
     titles = sorted(e["summary"] for e in events)
-    assert titles == ["🍼 Biberon 180/210 ml", "🥄 Œuf (cuit dur) ★"]
+    assert titles == ["🍼 Biberon 180 ml bus sur 210", "🥄 Œuf (cuit dur) ★"]
 
 
 async def test_meal_slot(hass: HomeAssistant, setup_entry) -> None:
@@ -267,3 +267,63 @@ async def test_meal_slot(hass: HomeAssistant, setup_entry) -> None:
     assert store.settings["meal_slots"] == ["matin", "midi", "soir"]
     with pytest.raises(vol.Invalid):
         store.save_settings({"meal_slots": []})
+
+
+async def test_bottle_dose_and_conversion(hass: HomeAssistant, setup_entry) -> None:
+    """Réglage de la machine -> volume réel ; anciens biberons convertis une seule fois."""
+    store = setup_entry.runtime_data.store
+    res = await hass.services.async_call(
+        DOMAIN,
+        "ajouter_biberon",
+        {"reglage": 210, "reste": 30},
+        blocking=True,
+        return_response=True,
+    )
+    entry = store.entries[res["id"]]
+    assert (entry["dose"], entry["prepared"], entry["consumed"]) == (210, 240, 210)
+    # biberons notés avant la 0.5.0 : préparé = réglage, bu = réglage - reste
+    now = dt_util.utcnow()
+    old = [
+        {"prepared": 150, "consumed": 140},  # reste 10
+        {"prepared": 210, "consumed": 210},  # tout bu
+        {"prepared": 120, "consumed": None},  # à compléter
+        {"prepared": None, "consumed": None},  # détecté, sans quantité
+    ]
+    ids = []
+    for i, fields in enumerate(old):
+        # sans champ « dose », comme un biberon enregistré par une ancienne version
+        e = store.add_entry("biberon", {"ts": now - timedelta(hours=i + 1), **fields})
+        assert "dose" not in e
+        ids.append(e["id"])
+    res = await hass.services.async_call(
+        DOMAIN, "convertir_biberons", {}, blocking=True, return_response=True
+    )
+    assert res == {"convertis": 3}
+    got = [
+        (store.entries[i].get("dose"), store.entries[i]["prepared"], store.entries[i]["consumed"])
+        for i in ids
+    ]
+    assert got == [(150, 170, 160), (210, 240, 240), (120, 135, None), (None, None, None)]
+    # déjà converti : rien ne bouge (ni le biberon saisi en 0.5.0)
+    res = await hass.services.async_call(
+        DOMAIN, "convertir_biberons", {}, blocking=True, return_response=True
+    )
+    assert res == {"convertis": 0}
+    assert store.entries[ids[0]]["prepared"] == 170
+
+
+async def test_bottle_unknown(hass: HomeAssistant, setup_entry) -> None:
+    """« Je ne sais plus » : le biberon compte encore mais n'est plus à compléter."""
+    store = setup_entry.runtime_data.store
+    res = await hass.services.async_call(
+        DOMAIN, "ajouter_biberon", {"reglage": 150}, blocking=True, return_response=True
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.leo_biberon_a_completer").state == "on"
+    store.update_entry(res["id"], {"unknown": True})
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.leo_biberon_a_completer").state == "off"
+    assert hass.states.get("sensor.leo_biberons_aujourd_hui").state == "1"
+    assert store.last_pending_bottle() is None
+    last = hass.states.get("sensor.leo_dernier_biberon").attributes
+    assert (last["reglage"], last["prepare_ml"], last["a_completer"]) == (150, 170, False)

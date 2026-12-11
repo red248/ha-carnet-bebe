@@ -23,18 +23,32 @@ SERVICES = {
     "ajouter_biberon": (
         t("Ajouter un biberon", "Add a bottle"),
         t(
-            "Note un biberon. Sans « bu », il reste à compléter (une notification peut le demander).",
-            "Logs a bottle. Without “drunk”, it stays to be completed (a notification can ask for it).",
+            "Note un biberon. Sans « bu » ni « reste », il reste à compléter (une notification peut le demander).",
+            "Logs a bottle. Without “drunk” or “left”, it stays to be completed (a notification can ask for it).",
         ),
         {
             **ENTRY,
             **HEURE,
             **NOTE,
+            "reglage": t(
+                (
+                    "Réglage",
+                    "Quantité choisie sur la machine (g ou ml d'eau, voir les réglages du carnet). Le volume réel est calculé avec le coefficient. Par défaut : celle du dernier biberon.",
+                ),
+                (
+                    "Setting",
+                    "Amount set on the machine (g or ml of water, see the log settings). The real volume uses the factor. Defaults to the last bottle.",
+                ),
+            ),
             "prepare": t(
-                ("Préparé", "Quantité préparée, par défaut celle des réglages."),
-                ("Prepared", "Prepared amount, defaults to the settings."),
+                ("Préparé", "Volume réel dans le biberon, s'il est connu (remplace le calcul)."),
+                ("Prepared", "Real volume in the bottle, when known (overrides the calculation)."),
             ),
             "bu": t(("Bu", "Quantité réellement bue."), ("Drunk", "Amount actually drunk.")),
+            "reste": t(
+                ("Reste", "Quantité restée dans le biberon (bu = volume réel − reste)."),  # noqa: RUF001
+                ("Left", "Amount left in the bottle (drunk = real volume − left)."),  # noqa: RUF001
+            ),
             "lait": t(
                 ("Lait", "Par défaut le premier lait des réglages."),
                 ("Milk", "Defaults to the first milk in the settings."),
@@ -54,17 +68,32 @@ SERVICES = {
                 ("Identifiant", "Vide = dernier biberon à compléter."),
                 ("ID", "Empty = last bottle to complete."),
             ),
+            "reglage": t(
+                ("Réglage", "Quantité choisie sur la machine, si elle n'est pas encore connue."),
+                ("Setting", "Amount set on the machine, when not known yet."),
+            ),
             "prepare": t(
-                (
-                    "Préparé",
-                    "Quantité préparée, si elle n'est pas encore connue (biberon détecté).",
-                ),
-                ("Prepared", "Prepared amount, when not known yet (detected bottle)."),
+                ("Préparé", "Volume réel dans le biberon, s'il est connu (remplace le calcul)."),
+                ("Prepared", "Real volume in the bottle, when known (overrides the calculation)."),
             ),
             "bu": t(("Bu", "Quantité bue."), ("Drunk", "Amount drunk.")),
             "reste": t(
                 ("Reste", "Quantité restée dans le biberon."),
                 ("Left", "Amount left in the bottle."),
+            ),
+        },
+    ),
+    "convertir_biberons": (
+        t("Convertir les anciens biberons", "Convert old bottles"),
+        t(
+            "Une seule fois, après la mise à jour 0.5.0 : les biberons notés avant (préparé = réglage de la machine) passent au volume réel. Le réglage est gardé, le volume devient réglage × coefficient et le reste noté est conservé. Les biberons déjà convertis sont ignorés.",  # noqa: RUF001
+            "Once, after updating to 0.5.0: bottles logged before (prepared = machine setting) switch to the real volume. The setting is kept, the volume becomes setting × factor and the recorded leftover is kept. Bottles already converted are skipped.",  # noqa: RUF001
+        ),
+        {
+            **ENTRY,
+            "coefficient": t(
+                ("Coefficient", "Volume réel ÷ réglage. Par défaut, celui des réglages du carnet."),
+                ("Factor", "Real volume ÷ setting. Defaults to the log settings."),
             ),
         },
     ),

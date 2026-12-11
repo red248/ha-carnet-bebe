@@ -44,10 +44,13 @@ def _names(catalog: dict, ids: list[str]) -> list[str]:
 
 def _bottle_attrs(s: Summary, _c: dict) -> dict[str, Any]:
     last = s["bottles"]["last"] or {}
+    prepared, consumed = last.get("prepared"), last.get("consumed")
     return {
-        "prepare_ml": last.get("prepared"),
-        "bu_ml": last.get("consumed"),
-        "a_completer": last.get("consumed") is None and bool(last),
+        "reglage": last.get("dose"),
+        "prepare_ml": prepared,
+        "bu_ml": consumed,
+        "reste_ml": max(prepared - consumed, 0) if prepared and consumed is not None else None,
+        "a_completer": consumed is None and bool(last) and not last.get("unknown"),
         "lieu": last.get("place"),
         "id": last.get("id"),
     }

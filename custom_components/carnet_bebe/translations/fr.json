@@ -208,7 +208,7 @@
   "services": {
     "ajouter_biberon": {
       "name": "Ajouter un biberon",
-      "description": "Note un biberon. Sans « bu », il reste à compléter (une notification peut le demander).",
+      "description": "Note un biberon. Sans « bu » ni « reste », il reste à compléter (une notification peut le demander).",
       "fields": {
         "config_entry_id": {
           "name": "Bébé",
@@ -222,13 +222,21 @@
           "name": "Note",
           "description": ""
         },
+        "reglage": {
+          "name": "Réglage",
+          "description": "Quantité choisie sur la machine (g ou ml d'eau, voir les réglages du carnet). Le volume réel est calculé avec le coefficient. Par défaut : celle du dernier biberon."
+        },
         "prepare": {
           "name": "Préparé",
-          "description": "Quantité préparée, par défaut celle des réglages."
+          "description": "Volume réel dans le biberon, s'il est connu (remplace le calcul)."
         },
         "bu": {
           "name": "Bu",
           "description": "Quantité réellement bue."
+        },
+        "reste": {
+          "name": "Reste",
+          "description": "Quantité restée dans le biberon (bu = volume réel − reste)."
         },
         "lait": {
           "name": "Lait",
@@ -252,9 +260,13 @@
           "name": "Identifiant",
           "description": "Vide = dernier biberon à compléter."
         },
+        "reglage": {
+          "name": "Réglage",
+          "description": "Quantité choisie sur la machine, si elle n'est pas encore connue."
+        },
         "prepare": {
           "name": "Préparé",
-          "description": "Quantité préparée, si elle n'est pas encore connue (biberon détecté)."
+          "description": "Volume réel dans le biberon, s'il est connu (remplace le calcul)."
         },
         "bu": {
           "name": "Bu",
@@ -263,6 +275,20 @@
         "reste": {
           "name": "Reste",
           "description": "Quantité restée dans le biberon."
+        }
+      }
+    },
+    "convertir_biberons": {
+      "name": "Convertir les anciens biberons",
+      "description": "Une seule fois, après la mise à jour 0.5.0 : les biberons notés avant (préparé = réglage de la machine) passent au volume réel. Le réglage est gardé, le volume devient réglage × coefficient et le reste noté est conservé. Les biberons déjà convertis sont ignorés.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
+        },
+        "coefficient": {
+          "name": "Coefficient",
+          "description": "Volume réel ÷ réglage. Par défaut, celui des réglages du carnet."
         }
       }
     },

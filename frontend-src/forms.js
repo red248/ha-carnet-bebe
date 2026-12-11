@@ -133,118 +133,148 @@ class BaseForm {
   }
 }
 
-/* Quantité proposée : celle du dernier biberon des 48 h (réglable) ou la quantité habituelle. */
+/* Réglage proposé : celui du dernier biberon des 48 h (réglable) ou le réglage habituel. */
 function defaultBottle(data) {
   const st = data.settings;
   if (st.bottle_follow_last !== false) {
-    const last = data.entries.find((e) => e.type === "biberon" && e.prepared && new Date(e.ts) <= new Date());
-    if (last && Date.now() - new Date(last.ts) <= 48 * HOUR) return last.prepared;
+    const last = data.entries.find((e) => e.type === "biberon" && e.dose && new Date(e.ts) <= new Date());
+    if (last && Date.now() - new Date(last.ts) <= 48 * HOUR) return last.dose;
   }
   return st.bottle_ml;
 }
 
-/* 🍼 Biberon */
+/* 🍼 Biberon : réglage de la machine (volume réel calculé), puis ce qui reste dans le biberon (ml). */
 class BottleForm extends BaseForm {
   type = "biberon";
+  rerenderOnNumber = true;
   constructor(ctx, entry, defaults = {}) {
     const st = ctx.client.data.settings;
     super(ctx, entry, {
-      prepared: defaultBottle(ctx.client.data),
-      consumed: entry ? entry.consumed : defaultBottle(ctx.client.data),
+      dose: entry ? null : defaultBottle(ctx.client.data),
       milk: (st.milks || [])[0] || null,
       place: (st.places || [])[0] || null,
       ...defaults,
     });
-    this.later = this.s.consumed === null || this.s.consumed === undefined;
+    this.load(entry);
     this.unpickable = ["milk", "place"];
   }
 
-  changed(field) {
-    if (field === "prepared" && !this.later && this.s.consumed > this.s.prepared) this.s.consumed = this.s.prepared;
+  /* Reste d'un biberon existant ; « Plus tard » s'il attend encore. */
+  load(entry) {
+    // Biberon saisi directement en ml (sans réglage) : volume gardé tant qu'aucun réglage n'est choisi.
+    this.fixedMl = entry && entry.prepared && !entry.dose ? entry.prepared : null;
+    const done = Boolean(entry) && entry.consumed !== null && entry.consumed !== undefined;
+    this.later = Boolean(entry && entry.id) && !done;
+    this.s.left = done && entry.prepared ? Math.max(entry.prepared - entry.consumed, 0) : 0;
+  }
+
+  get volume() {
+    const dose = num(this.s.dose);
+    return dose === null ? this.fixedMl : bottleVolume(this.settings, dose);
   }
 
   body() {
     const s = this.s;
-    const presets = Object.fromEntries((this.settings.bottle_presets || []).map((p) => [String(p), `${p}`]));
-    const prepared = num(s.prepared) || 0;
-    const consumed = num(s.consumed);
-    const left = !this.later && consumed !== null ? prepared - consumed : null;
+    const st = this.settings;
+    const unit = doseUnit(st);
+    const presets = Object.fromEntries((st.bottle_presets || []).map((p) => [String(p), `${p} ${unit}`]));
+    const dose = num(s.dose);
+    const volume = this.volume;
+    const left = num(s.left) ?? 0;
     const opt = (list) => Object.fromEntries((list || []).map((x) => [x, x]));
     const pending = this.isEdit
       ? []
       : this.data.summary.bottles.pending.map((id) => this.data.byId.get(id)).filter(Boolean);
     const hint = pending
       .map(
-        (b) => `<div class="alert blue row" style="margin-bottom:14px"><span class="grow">🍼 Le biberon de <b>${fmt.time(b.ts)}</b> (${b.prepared} ml) attend la quantité bue.</span>
+        (b) => `<div class="alert blue row" style="margin-bottom:14px"><span class="grow">🍼 Le biberon de <b>${fmt.time(b.ts)}</b>${
+          b.prepared ? ` (${esc(bottleAmount(st, b))})` : ""
+        } attend ${b.prepared ? "ce qu'il reste" : "son réglage"}.</span>
           <button class="btn" style="min-height:38px;padding:6px 12px" data-act="use-pending" data-id="${b.id}">Le compléter</button></div>`,
       )
       .join("");
+    const rests = [0, ...LEFTOVERS].filter((r) => r === 0 || volume === null || r < volume);
+    const volumeHint =
+      volume === null
+        ? "Choisissez le réglage."
+        : dose === null
+          ? `<b>${volume} ml</b> dans le biberon (volume saisi en ml).`
+          : `≈ <b>${volume} ml</b> dans le biberon (réglage × ${fmt.num(st.volume_factor || 1, 2)}).`;
+    let drunk = "";
+    if (volume !== null) {
+      drunk = left > volume ? "⚠️ Plus que le biberon ?" : left ? `Bu : <b>${volume - left} ml</b> sur ${volume} ml.` : `Bu : <b>${volume} ml</b>, biberon fini.`;
+    }
     return `
       ${hint}
       ${ui.time(s.ts)}
-      <div class="field"><label>Préparé</label>
-        ${ui.stepper("prepared", s.prepared, "ml", 10)}
-        <div style="margin-top:8px">${ui.chips("prepared_preset", presets, String(prepared), { color: TYPES.biberon.color })}</div>
+      <div class="field"><label>Réglage de la machine</label>
+        ${ui.chips("dose_preset", presets, dose === null ? "" : String(dose), { color: TYPES.biberon.color })}
+        <div style="margin-top:8px">${ui.stepper("dose", s.dose, unit, 10)}</div>
+        <div class="hint">${volumeHint}</div>
       </div>
-      <div class="field"><label>Bu</label>
+      <div class="field"><label>Il en reste</label>
         <div class="chips" style="margin-bottom:10px">
-          <button class="chip ${!this.later && consumed === prepared ? "on" : ""}" style="--chip-color:${TYPES.biberon.color}" data-act="drunk" data-v="all">Tout</button>
-          <button class="chip ${!this.later && left === 30 ? "on" : ""}" style="--chip-color:${TYPES.biberon.color}" data-act="drunk" data-v="l30">Reste 30</button>
-          <button class="chip ${!this.later && consumed === Math.round(prepared / 2) ? "on" : ""}" style="--chip-color:${TYPES.biberon.color}" data-act="drunk" data-v="half">La moitié</button>
-          <button class="chip ${this.later ? "on" : ""}" style="--chip-color:#64748b" data-act="drunk" data-v="later">Plus tard</button>
+          ${rests
+            .map(
+              (r) =>
+                `<button class="chip ${!this.later && left === r ? "on" : ""}" style="--chip-color:${TYPES.biberon.color}" data-act="left" data-v="${r}">${r ? `${r} ml` : "Tout bu"}</button>`,
+            )
+            .join("")}
+          <button class="chip ${this.later ? "on" : ""}" style="--chip-color:#64748b" data-act="left" data-v="later">Plus tard</button>
         </div>
         ${
           this.later
-            ? `<div class="hint">Le biberon restera « à compléter » : il suffira d'appuyer sur la quantité bue depuis l'accueil${
+            ? `<div class="hint">Le biberon restera « à compléter » : il suffira d'appuyer sur ce qui reste depuis l'accueil${
                 this.data.features.notify ? " ou de répondre à la notification" : ""
               }.</div>`
-            : `${ui.stepper("consumed", s.consumed, "ml", 5)}
-               <div class="hint">${left !== null && left > 0 ? `Il reste ${left} ml.` : left !== null && left < 0 ? "⚠️ Plus que préparé ?" : "Biberon fini."}</div>`
+            : `${ui.stepper("left", s.left, "ml", 5)}<div class="hint">${drunk}</div>`
         }
       </div>
-      ${(this.settings.milks || []).length > 1 ? `<div class="field"><label>Lait</label>${ui.chips("milk", opt(this.settings.milks), s.milk)}</div>` : ""}
-      ${(this.settings.places || []).length > 1 ? `<div class="field"><label>Lieu</label>${ui.chips("place", opt(this.settings.places), s.place)}</div>` : ""}
+      ${(st.milks || []).length > 1 ? `<div class="field"><label>Lait</label>${ui.chips("milk", opt(st.milks), s.milk)}</div>` : ""}
+      ${(st.places || []).length > 1 ? `<div class="field"><label>Lieu</label>${ui.chips("place", opt(st.places), s.place)}</div>` : ""}
       ${ui.note(s.note)}`;
   }
 
   act(act, el) {
     const v = el.dataset.v;
-    const prepared = num(this.s.prepared) || 0;
     if (act === "use-pending") {
       const entry = this.data.byId.get(el.dataset.id);
       if (!entry) return false;
       this.entry = entry;
       this.isEdit = true;
-      this.s = { ...entry, consumed: entry.prepared, note: entry.note || "" };
+      this.s = { ...entry, note: entry.note || "", dose: entry.dose ?? (entry.prepared ? null : defaultBottle(this.data)) };
+      this.load(entry);
+      // Compléter = dire ce qui reste (tout bu par défaut).
       this.later = false;
+      this.s.left = 0;
       return true;
     }
-    if (act === "drunk") {
+    if (act === "left") {
       this.later = v === "later";
-      if (v === "all") this.s.consumed = prepared;
-      if (v === "l30") this.s.consumed = Math.max(prepared - 30, 0);
-      if (v === "half") this.s.consumed = Math.round(prepared / 2);
+      if (!this.later) this.s.left = Number(v);
       return true;
     }
     return false;
   }
 
   handle(act, el) {
-    if (act === "pick" && el.dataset.field === "prepared_preset") {
-      const wasAll = !this.later && this.s.consumed === this.s.prepared;
-      this.s.prepared = Number(el.dataset.v);
-      if (wasAll) this.s.consumed = this.s.prepared;
+    if (act === "pick" && el.dataset.field === "dose_preset") {
+      this.s.dose = Number(el.dataset.v);
       return true;
     }
     return super.handle(act, el);
   }
 
   payload() {
-    const prepared = num(this.s.prepared);
-    if (!prepared && prepared !== 0) throw new Error("quantité préparée manquante");
+    const dose = num(this.s.dose);
+    const prepared = this.volume;
+    if (!prepared) throw new Error("réglage de la machine manquant");
+    const left = num(this.s.left) ?? 0;
     return {
+      dose: dose === null ? null : Math.round(dose),
       prepared: Math.round(prepared),
-      consumed: this.later ? null : Math.round(num(this.s.consumed) ?? prepared),
+      consumed: this.later ? null : Math.max(Math.round(prepared - left), 0),
+      unknown: false,
       milk: this.s.milk || null,
       place: this.s.place || null,
     };
@@ -429,9 +459,13 @@ class MealForm extends BaseForm {
             ${fresh ? `<span class="badge" style="--b-bg:${tint("#f59e0b", 22)}">★ Nouveau</span>` : `<span class="badge" style="--b-bg:${tint(st.color, 20)}">${st.short} · ${stat.exposures}×</span>`}
             <button class="mini" data-act="rm" data-v="${idx}" aria-label="Retirer">✕</button></div>
           <div class="ctrl">
-            <button class="mini" data-act="qty" data-v="${idx}" data-d="-1">−</button>
+            ${
+              item.unit === "pot"
+                ? ""
+                : `<button class="mini" data-act="qty" data-v="${idx}" data-d="-1">−</button>
             <span class="qty">${item.qty ?? "–"}</span>
-            <button class="mini" data-act="qty" data-v="${idx}" data-d="1">+</button>
+            <button class="mini" data-act="qty" data-v="${idx}" data-d="1">+</button>`
+            }
             ${Object.entries(UNITS)
               .map(([k, label]) => `<button class="mini ${item.unit === k ? "on" : ""}" data-act="unit" data-v="${idx}" data-u="${k}">${label}</button>`)
               .join("")}
@@ -439,7 +473,14 @@ class MealForm extends BaseForm {
             ${Object.entries(ACCEPT)
               .map(([k, a]) => `<button class="mini ${item.accept === k ? "on" : ""}" title="${a.label}" data-act="accept" data-v="${idx}" data-a="${k}">${a.emoji}</button>`)
               .join("")}
-          </div></div>`;
+          </div>${
+            item.unit === "pot"
+              ? `<div class="chips fracs" style="margin-top:8px">${POT_STEPS.map(
+                  (q) =>
+                    `<button class="chip ${Math.abs((item.qty || 0) - q) < 0.01 ? "on" : ""}" style="--chip-color:#ffb74d" data-act="pot" data-v="${idx}" data-q="${q}" aria-label="${fmtPot(q)} pot">${fmtPot(q)}</button>`,
+                ).join("")}</div>`
+              : ""
+          }</div>`;
       })
       .join("");
     const opt = Object.fromEntries((this.settings.places || []).map((x) => [x, x]));
@@ -466,13 +507,14 @@ class MealForm extends BaseForm {
     const idx = Number(el.dataset.v);
     const item = this.s.items[idx];
     if (act === "rm") this.s.items.splice(idx, 1);
+    if (act === "pot") item.qty = Math.round(Number(el.dataset.q) * 1000) / 1000;
     if (act === "qty") {
       const step = item.unit === "g" || item.unit === "ml" ? 10 : item.unit === "pot" ? 0.5 : 1;
       item.qty = Math.max(0, Math.round(((item.qty || 0) + Number(el.dataset.d) * step) * 10) / 10);
     }
     if (act === "unit") {
       item.unit = el.dataset.u;
-      item.qty = { g: 20, ml: 20, pot: 1 }[item.unit] || 1;
+      item.qty = { g: 20, ml: 20, pot: 0.5 }[item.unit] || 1;
     }
     if (act === "accept") item.accept = item.accept === el.dataset.a ? null : el.dataset.a;
     return true;
@@ -966,6 +1008,8 @@ class SettingsForm {
       places: (st.places || []).join(", "),
       medicines: (st.medicines || []).join(", "),
       meal_slots: [...(st.meal_slots || ["midi", "soir"])],
+      dose_unit: st.dose_unit || "g",
+      volume_factor: st.volume_factor ?? 1,
     };
   }
 
@@ -986,10 +1030,16 @@ class SettingsForm {
       `<div class="field"><label>${label}</label><div class="stepper"><input type="number" inputmode="numeric" data-f="${key}" value="${s[key]}"><span class="unit">${unit}</span></div>${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
     return `
       <div class="label">Biberons</div>
-      <label class="switch"><input type="checkbox" data-f="bottle_follow_last" ${s.bottle_follow_last !== false ? "checked" : ""}> Proposer la quantité du dernier biberon</label>
+      <label class="switch"><input type="checkbox" data-f="bottle_follow_last" ${s.bottle_follow_last !== false ? "checked" : ""}> Proposer le réglage du dernier biberon</label>
       <div class="hint" style="margin:-4px 0 14px">Utile quand les quantités changent (bébé malade, il grandit…). Vaut aussi pour les biberons détectés.</div>
-      ${numf("bottle_ml", "Quantité habituelle", "ml", "Utilisée quand aucun biberon n'a été noté depuis 48 h (ou si l'option ci-dessus est désactivée).")}
-      ${list("bottle_presets", "Quantités proposées", "Séparées par des virgules.")}
+      <div class="field"><label>Unité du réglage de la machine</label>${ui.chips("dose_unit", { g: "g", ml: "ml d'eau" }, s.dose_unit, { color: TYPES.biberon.color })}</div>
+      ${numf("bottle_ml", "Réglage habituel", esc(s.dose_unit), "Utilisé quand aucun biberon n'a été noté depuis 48 h (ou si l'option ci-dessus est désactivée).")}
+      ${list("bottle_presets", "Réglages proposés", "Séparés par des virgules (ex. 60, 90, 120, 150).")}
+      <div class="field"><label>Volume réel du biberon</label>
+        <div class="stepper"><input type="number" inputmode="decimal" step="0.01" min="0.5" max="2" data-f="volume_factor" value="${esc(s.volume_factor)}"><span class="unit">× réglage</span></div>
+        <div class="hint">La poudre ajoute du volume. Avec ce coefficient : ${[60, 150, 210]
+          .map((d) => `${d} ${esc(s.dose_unit)} → ${bottleVolume({ volume_factor: num(s.volume_factor) || 1 }, d)} ml`)
+          .join(" · ")} (arrondi à 5 ml). Mettez 1 si la machine indique déjà le volume final.</div></div>
       ${list("milks", "Laits", "Le premier est choisi par défaut.")}
       ${list("places", "Lieux", "Ex. Maison, Nounou, Crèche, Mamie.")}
       <div class="label" style="margin-top:22px">Diversification</div>
@@ -1024,6 +1074,10 @@ class SettingsForm {
   }
 
   handle(act, el) {
+    if (act === "pick" && el.dataset.field === "dose_unit") {
+      this.s.dose_unit = el.dataset.v;
+      return true;
+    }
     if (act === "toggle" && el.dataset.field === "meal_slots") {
       const set = new Set(this.s.meal_slots);
       set.has(el.dataset.v) ? set.delete(el.dataset.v) : set.add(el.dataset.v);
@@ -1037,9 +1091,10 @@ class SettingsForm {
     return false;
   }
 
-  input(field, value) {
+  input(field, value, el, committed) {
     this.s[field] = value;
-    return false;
+    // L'aperçu des volumes suit le coefficient (une fois la saisie validée, pour garder le clavier).
+    return Boolean(committed) && field === "volume_factor";
   }
 
   async save() {
@@ -1053,6 +1108,8 @@ class SettingsForm {
       bottle_ml: Number(s.bottle_ml),
       bottle_follow_last: s.bottle_follow_last !== false,
       bottle_presets: split(s.bottle_presets).map(Number).filter((n) => n > 0),
+      dose_unit: s.dose_unit,
+      volume_factor: num(s.volume_factor) || 1,
       milks: split(s.milks),
       places: split(s.places),
       observation_days: Number(s.observation_days),

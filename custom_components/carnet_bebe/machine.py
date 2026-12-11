@@ -102,7 +102,8 @@ class MachineWatcher:
             T_BOTTLE,
             {
                 "ts": now,
-                "prepared": None,  # la quantité est choisie ensuite dans le carnet
+                "dose": None,  # le réglage est choisi ensuite dans le carnet
+                "prepared": None,
                 "consumed": None,
                 "milk": milks[0],
                 "place": places[0],

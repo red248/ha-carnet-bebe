@@ -53,14 +53,17 @@ const PANEL_CSS = `
   .bib .sub { margin: 2px 2px 8px; font-size: 12px; }
   .qty { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   @media (min-width: 560px) { .qty { grid-template-columns: repeat(5, 1fr); } }
-  .qty button { height: 52px; border-radius: 16px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
-    font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .qty button { height: 56px; border-radius: 16px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12);
+    font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
   .qty button small { font-size: 12px; font-weight: 600; opacity: .65; margin-left: 2px; }
+  .qty button .ml { font-size: 11.5px; font-weight: 600; opacity: .6; margin-top: 2px; }
   .qty button.sugg { border-color: rgba(244,143,177,.8); background: rgba(244,143,177,.14); }
   .drink { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   .drink .all { grid-column: 1 / -1; height: 54px; border-radius: 16px; font-size: 17px; font-weight: 800; color: #3a1020;
     background: linear-gradient(160deg, #f8bbd0, #f48fb1); box-shadow: 0 8px 20px rgba(244,143,177,.28); }
-  .drink button:not(.all) { height: 48px; border-radius: 14px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); font-weight: 700; font-size: 14px; }
+  .drink button:not(.all) { height: 48px; border-radius: 14px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); font-weight: 800; font-size: 17px; font-variant-numeric: tabular-nums; }
+  .drink button small { font-size: 12px; font-weight: 600; opacity: .65; margin-left: 2px; }
   .other { display: flex; gap: 8px; margin-top: 8px; }
   .other input { flex: 1; min-width: 0; height: 48px; border-radius: 14px; border: 1px solid rgba(255,255,255,.18); background: rgba(8,14,30,.55);
     color: #fff; font-size: 20px; font-weight: 800; text-align: center; outline: none; }
@@ -170,10 +173,15 @@ function allergenDue(p) {
 }
 
 /* Bloc biberon : 1) quantité préparée (la BabyBrezza ne donne que l'heure), 2) quantité bue. */
+/* Réglages de la machine proposés, avec le volume réel du biberon en dessous. */
 function qtyGrid(d, act, id = "") {
   const sugg = defaultBottle(d);
+  const unit = doseUnit(d.settings);
   return `<div class="qty">${(d.settings.bottle_presets || [])
-    .map((ml) => `<button class="${ml === sugg ? "sugg" : ""}" data-act="${act}" data-id="${id}" data-v="${ml}">${ml}<small>ml</small></button>`)
+    .map(
+      (dose) =>
+        `<button class="${dose === sugg ? "sugg" : ""}" data-act="${act}" data-id="${id}" data-v="${dose}"><span>${dose}<small>${unit}</small></span><span class="ml">${bottleVolume(d.settings, dose)} ml</span></button>`,
+    )
     .join("")}</div>`;
 }
 
@@ -188,30 +196,31 @@ function bottleBlock(p) {
     const label = fmt.day(e.ts);
     const of = label === "Aujourd'hui" ? "de " : label === "Hier" ? "d'hier, " : `du ${label.toLowerCase()}, `;
     const when = `${of}${fmt.time(e.ts)}${e.auto ? " · détecté" : ""}`;
+    const skip = `<button data-act="skip" data-id="${e.id}">Je ne sais plus</button>`;
     if (!e.prepared || p.st.fixQty === e.id) {
       return `<div class="bib-item">
         <div class="bib-head">${bubble(TYPES.biberon.icon, TYPES.biberon.color, 38, 21)}
-          <span class="grow"><div class="t">Biberon ${when}</div><div class="s">${e.prepared ? `Corriger les ${e.prepared} ml` : "Quelle quantité ?"}</div></span></div>
+          <span class="grow"><div class="t">Biberon ${when}</div><div class="s">${e.prepared ? `Corriger le réglage (${esc(bottleAmount(d.settings, e))})` : "Quel réglage sur la machine ?"}</div></span></div>
         ${qtyGrid(d, "set-qty", e.id)}
-        <div class="links"><button data-act="edit" data-id="${e.id}">Modifier l'heure, le lieu…</button>${e.prepared ? `<button data-act="fix-qty" data-id="">Annuler</button>` : ""}</div>
+        <div class="links"><button data-act="edit" data-id="${e.id}">Modifier l'heure, le lieu…</button>${e.prepared ? `<button data-act="fix-qty" data-id="">Annuler</button>` : skip}</div>
       </div>`;
     }
     const prepared = e.prepared;
-    const rests = [10, 20, 30, 50].filter((r) => r < prepared);
+    const rests = LEFTOVERS.filter((r) => r < prepared);
     return `<div class="bib-item">
       <div class="bib-head">${bubble(TYPES.biberon.icon, TYPES.biberon.color, 38, 21)}
-        <span class="grow"><div class="t">Biberon ${when}</div><div class="s">Combien ${esc(d.baby.name)} a bu ?</div></span>
-        <button class="pill" data-act="fix-qty" data-id="${e.id}" title="Changer la quantité">${prepared} ml ${icon("mdi:pencil", "#90caf9", 15)}</button></div>
+        <span class="grow"><div class="t">Biberon ${when}</div><div class="s">Il en reste combien ?</div></span>
+        <button class="pill" data-act="fix-qty" data-id="${e.id}" title="Changer le réglage">${esc(bottleAmount(d.settings, e))} ${icon("mdi:pencil", "#90caf9", 15)}</button></div>
       <div class="drink">
-        <button class="all" data-act="drink" data-id="${e.id}" data-v="all">Tout bu · ${prepared} ml</button>
-        ${rests.map((r) => `<button data-act="drink" data-id="${e.id}" data-v="r${r}">Reste ${r}</button>`).join("")}
+        <button class="all" data-act="drink" data-id="${e.id}" data-v="0">Tout bu · ${prepared} ml</button>
+        ${rests.map((r) => `<button data-act="drink" data-id="${e.id}" data-v="${r}" aria-label="Il reste ${r} ml">${r}<small>ml</small></button>`).join("")}
       </div>
       ${
         p.st.other === e.id
-          ? `<div class="other"><input type="number" inputmode="numeric" data-f="other-ml" placeholder="ml bus" min="0" max="${prepared * 2}"><button data-act="drink-val" data-id="${e.id}">OK</button></div>`
+          ? `<div class="other"><input type="number" inputmode="numeric" data-f="other-ml" placeholder="ml qui restent" min="0" max="${prepared}"><button data-act="drink-val" data-id="${e.id}">OK</button></div>`
           : ""
       }
-      <div class="links"><button data-act="other" data-id="${e.id}">${p.st.other === e.id ? "Fermer" : "Autre quantité bue"}</button><button data-act="edit" data-id="${e.id}">Modifier</button></div>
+      <div class="links"><button data-act="other" data-id="${e.id}">${p.st.other === e.id ? "Fermer" : "Autre reste"}</button><button data-act="edit" data-id="${e.id}">Modifier</button>${skip}</div>
     </div>`;
   });
   if (hidden) {
@@ -219,15 +228,14 @@ function bottleBlock(p) {
   } else if (p.st.allPending && allPending.length > 2) {
     items.unshift(`<div class="links" style="margin:0 4px"><button data-act="all-pending">Masquer les plus anciens</button></div>`);
   }
-  const waitingQty = pending.some((e) => !e.prepared);
-  let fresh = "";
-  if (!waitingQty) {
-    if (!pending.length || p.st.newBottle) {
-      fresh = `<div class="bib-item"><div class="sub">Nouveau biberon · quantité préparée</div>${qtyGrid(d, "new-qty")}
-        <div class="links"><button data-act="new" data-v="biberon">Biberon d'avant, chez la nounou…</button>${pending.length ? `<button data-act="new-bottle">Fermer</button>` : ""}</div></div>`;
-    } else {
-      fresh = `<div class="links" style="margin:2px 4px 0"><button data-act="new-bottle">+ Nouveau biberon</button></div>`;
-    }
+  // Un nouveau biberon doit toujours pouvoir être noté, même si d'autres attendent leur quantité.
+  const before = `<button data-act="new" data-v="biberon">Biberon d'avant, ailleurs…</button>`;
+  let fresh;
+  if (!pending.length || p.st.newBottle) {
+    fresh = `<div class="bib-item"><div class="sub">Nouveau biberon · réglage de la machine</div>${qtyGrid(d, "new-qty")}
+      <div class="links">${before}${pending.length ? `<button data-act="new-bottle">Fermer</button>` : ""}</div></div>`;
+  } else {
+    fresh = `<div class="links" style="margin:2px 4px 0"><button data-act="new-bottle">+ Nouveau biberon</button>${before}</div>`;
   }
   const last = b.last;
   const lastText = last

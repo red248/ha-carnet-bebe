@@ -26,10 +26,12 @@ def async_describe_events(
         data = event.data
         entry = hass.config_entries.async_get_entry(data.get("config_entry_id", ""))
         catalog = default_foods()
+        unit = "g"
         if entry is not None and getattr(entry, "runtime_data", None):
             catalog = entry.runtime_data.store.catalog()
+            unit = entry.runtime_data.store.settings.get("dose_unit") or "g"
         title, _ = describe(
-            data.get("entry") or {"type": data.get("type"), "id": ""}, catalog, set()
+            data.get("entry") or {"type": data.get("type"), "id": ""}, catalog, set(), unit
         )
         by = (data.get("entry") or {}).get("updated_by") or (data.get("entry") or {}).get("by_name")
         message = VERBS.get(data.get("action"), "") + title

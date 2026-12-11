@@ -23,6 +23,14 @@ def test_titles() -> None:
         == "🍼 Biberon 210 ml (à compléter)"
     )
     assert title({"type": "biberon", "prepared": 180, "consumed": 180}) == "🍼 Biberon 180 ml"
+    assert (
+        title({"type": "biberon", "dose": 150, "prepared": 170, "consumed": 160})
+        == "🍼 Biberon 150 g · 160 ml bus sur 170"
+    )
+    assert (
+        title({"type": "biberon", "dose": 150, "prepared": 170, "consumed": None, "unknown": True})
+        == "🍼 Biberon 150 g · (quantité bue inconnue)"
+    )
     assert title({"type": "repas", "items": [{"food": "kiwi"}]}, {("e1", "kiwi")}) == "🥄 Kiwi ★"
     assert (
         title({"type": "reaction", "severity": "moderee", "foods": ["oeuf"]})
@@ -63,7 +71,8 @@ async def test_logbook(hass: HomeAssistant, setup_entry) -> None:
             "entry": {
                 "id": "a",
                 "type": "biberon",
-                "prepared": 210,
+                "dose": 180,
+                "prepared": 205,
                 "consumed": 150,
                 "by_name": "Papa",
             },
@@ -71,5 +80,5 @@ async def test_logbook(hass: HomeAssistant, setup_entry) -> None:
     )
     line = fn(event)
     assert line[LOGBOOK_ENTRY_NAME] == "Léo"
-    assert line[LOGBOOK_ENTRY_MESSAGE] == "modifié · 🍼 Biberon 150/210 ml — Papa"
+    assert line[LOGBOOK_ENTRY_MESSAGE] == "modifié · 🍼 Biberon 180 g · 150 ml bus sur 205 — Papa"
     assert DOMAIN == "carnet_bebe"

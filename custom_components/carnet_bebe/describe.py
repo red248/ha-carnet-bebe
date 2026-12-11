@@ -23,21 +23,26 @@ def _num(value: float | None, unit: str) -> str:
     return f"{text} {unit}"
 
 
-def describe(entry: dict, catalog: dict, first_ids: set[str]) -> tuple[str, str]:
+def describe(
+    entry: dict, catalog: dict, first_ids: set[str], dose_unit: str = "g"
+) -> tuple[str, str]:
     """Titre et description d'une entrée (en français)."""
     kind = entry["type"]
     note = entry.get("note") or ""
     names = lambda ids: ", ".join(catalog.get(i, {}).get("name", i) for i in ids)  # noqa: E731
     if kind == T_BOTTLE:
         prepared, consumed = entry.get("prepared"), entry.get("consumed")
-        if consumed is None and not prepared:
+        dose = f"{entry['dose']} {dose_unit} · " if entry.get("dose") else ""
+        if consumed is None and entry.get("unknown"):
+            title = f"🍼 Biberon {dose}(quantité bue inconnue)"
+        elif consumed is None and not prepared:
             title = "🍼 Biberon (quantité à indiquer)"
         elif consumed is None:
-            title = f"🍼 Biberon {prepared} ml (à compléter)"
+            title = f"🍼 Biberon {dose}{prepared} ml (à compléter)"
         elif prepared and prepared != consumed:
-            title = f"🍼 Biberon {consumed}/{prepared} ml"
+            title = f"🍼 Biberon {dose}{consumed} ml bus sur {prepared}"
         else:
-            title = f"🍼 Biberon {consumed} ml"
+            title = f"🍼 Biberon {dose}{consumed} ml"
         extra = " · ".join(x for x in (entry.get("milk"), entry.get("place")) if x)
         return title, "\n".join(x for x in (extra, note) if x)
     if kind == T_MEAL:

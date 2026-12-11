@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime, time, timedelta
 import logging
 import re
@@ -44,41 +45,51 @@ def in_quiet_hours(now: time, start: str | None, end: str | None) -> bool:
     return now >= a or now < b
 
 
-def parse_amounts(text: str | None, prepared: int | None) -> tuple[int | None, int | None]:
-    """(préparé, bu) d'après une réponse libre.
+DRUNK_WORDS = r"\b(bu|bus|drunk|drank)\b"
 
-    Quantité préparée inconnue : « 150 120 » = 150 préparés, 120 bus ; « 150 » = 150, tout bu ;
-    « 150 reste 30 » = 150 préparés, 120 bus. Quantité connue : voir parse_reply.
+
+def parse_leftover(text: str | None, prepared: int | None) -> int | None:
+    """Quantité bue (ml) d'après une réponse libre, quand le biberon préparé est connu.
+
+    La question porte sur ce qui reste : « 40 » ou « reste 40 » = il reste 40 ml ;
+    « bu 120 » = 120 ml bus ; « tout » = tout bu ; « moitié » = la moitié.
     """
-    if not text:
-        return prepared, None
-    if prepared:
-        return prepared, parse_reply(text, prepared)
-    numbers = [int(n) for n in re.findall(r"\d+", text)]
-    if not numbers:
-        return None, None
-    first = numbers[0]
-    if len(numbers) == 1:
-        return first, first
-    if re.search(r"\b(reste|restait|left)\b", text.lower()):
-        return first, max(first - numbers[1], 0)
-    return first, numbers[1]
-
-
-def parse_reply(text: str | None, prepared: int | None) -> int | None:
-    """Quantité bue d'après une réponse libre : « 150 », « reste 40 », « tout »."""
-    if not text:
+    if not text or not prepared:
         return None
     lowered = text.lower()
-    if prepared and re.search(r"\b(tout|all)\b", lowered):
+    if re.search(r"\b(tout|all)\b", lowered):
         return prepared
+    if re.search(r"moiti|half", lowered):
+        return round(prepared / 2)
     match = re.search(r"\d+", lowered)
     if not match:
         return None
     value = int(match.group())
-    if prepared and re.search(r"\b(reste|restait|left)\b", lowered):
-        return max(prepared - value, 0)
-    return value
+    if re.search(DRUNK_WORDS, lowered):
+        return value
+    return max(prepared - value, 0)
+
+
+def parse_dose_reply(
+    text: str | None, volume: Callable[[int], int | None]
+) -> tuple[int | None, int | None, int | None]:
+    """(réglage, volume réel en ml, ml bus) pour un biberon détecté sans quantité.
+
+    « 150 » = réglage 150, tout bu ; « 150 30 » ou « 150 reste 30 » = il reste 30 ml ;
+    « 150 bu 120 » = 120 ml bus.
+    """
+    numbers = [int(n) for n in re.findall(r"\d+", text or "")]
+    if not numbers:
+        return None, None, None
+    dose = numbers[0]
+    prepared = volume(dose)
+    if prepared is None:
+        return None, None, None
+    if len(numbers) == 1:
+        return dose, prepared, prepared
+    if re.search(DRUNK_WORDS, (text or "").lower()):
+        return dose, prepared, numbers[1]
+    return dose, prepared, max(prepared - numbers[1], 0)
 
 
 class Reminders:
@@ -135,7 +146,12 @@ class Reminders:
 
     @staticmethod
     def _wants_prompt(e: dict) -> bool:
-        return e["type"] == T_BOTTLE and e.get("consumed") is None and not e.get("notified")
+        return (
+            e["type"] == T_BOTTLE
+            and e.get("consumed") is None
+            and not e.get("notified")
+            and not e.get("unknown")
+        )
 
     @callback
     def _schedule(self, entry_id: str, delay: timedelta) -> None:
@@ -156,7 +172,7 @@ class Reminders:
         if item["type"] == T_BOTTLE:
             if action == "add" and self._wants_prompt(item):
                 self._schedule(item["id"], self.delay)
-            elif action == "delete" or item.get("consumed") is not None:
+            elif action == "delete" or item.get("consumed") is not None or item.get("unknown"):
                 if item["id"] in self._timers:
                     self._timers.pop(item["id"])()
                 if item.get("notified"):
@@ -205,16 +221,20 @@ class Reminders:
             await self._send_unknown_prompt(entry_id, name, when)
             return
         prepared = int(bottle["prepared"])
+        dose = bottle.get("dose")
+        unit = settings.get("dose_unit") or "g"
         if self._fr:
             title = f"🍼 Combien {name} a bu ?"
-            message = f"Biberon de {prepared} ml préparé à {when}."
-            labels = (f"Tout ({prepared} ml)", "Il reste ~30 ml", "La moitié", "Autre quantité…")
-            button, placeholder = "Valider", "ml bus, ou « reste 40 »"
+            made = f"{dose} {unit} (≈ {prepared} ml)" if dose else f"{prepared} ml"
+            message = f"Biberon de {made} préparé à {when}. Il en reste combien ?"
+            labels = (f"Tout bu ({prepared} ml)", "Il reste ~30 ml", "La moitié", "Il en reste…")
+            button, placeholder = "Valider", "ml qui restent, ex. 40"
         else:
             title = f"🍼 How much did {name} drink?"
-            message = f"{prepared} ml bottle prepared at {when}."
-            labels = (f"All ({prepared} ml)", "~30 ml left", "Half", "Other amount…")
-            button, placeholder = "OK", "ml drunk, or “left 40”"
+            made = f"{dose} {unit} (≈ {prepared} ml)" if dose else f"{prepared} ml"
+            message = f"{made} bottle prepared at {when}. How much is left?"
+            labels = (f"All gone ({prepared} ml)", "~30 ml left", "Half", "Left…")
+            button, placeholder = "OK", "ml left, e.g. 40"
         actions = [
             {"action": self._action(entry_id, "all"), "title": labels[0]},
             {"action": self._action(entry_id, "l30"), "title": labels[1]},
@@ -244,19 +264,24 @@ class Reminders:
 
     async def _send_unknown_prompt(self, entry_id: str, name: str, when: str) -> None:
         """Biberon détecté sans quantité : une réponse libre « préparé bu »."""
+        unit = self.store.settings.get("dose_unit") or "g"
         if self._fr:
             title = f"🍼 Biberon de {when}"
-            message = f"Quelle quantité et combien {name} a bu ?"
+            message = f"Quel réglage, et combien il en reste ? (pour {name})"
             reply, button, placeholder = (
                 "Répondre",
                 "Valider",
-                "150 120 (préparé bu), ou 150 si tout bu",
+                f"150 30 = 150 {unit}, reste 30 ml ; 150 = tout bu",
             )
             open_label = "Ouvrir le carnet"
         else:
             title = f"🍼 Bottle at {when}"
-            message = f"How much was prepared, and how much did {name} drink?"
-            reply, button, placeholder = "Reply", "OK", "150 120 (prepared drunk), or 150 if all"
+            message = f"Which setting, and how much is left? (for {name})"
+            reply, button, placeholder = (
+                "Reply",
+                "OK",
+                f"150 30 = 150 {unit}, 30 ml left; 150 = all gone",
+            )
             open_label = "Open the log"
         self.store.set_internal(entry_id, "notified", True)
         await self._notify(
@@ -327,20 +352,28 @@ class Reminders:
             self.store.add_entry(T_CARE, {"kind": CARE_VITAMIN_D}, user)
             return
         bottle = self.store.entries.get(target)
-        if bottle is None or bottle.get("consumed") is not None:
+        if bottle is None or bottle.get("consumed") is not None or bottle.get("unknown"):
             self.hass.async_create_task(self._clear(self._bottle_tag(target)))
             return
         prepared = bottle.get("prepared") or None
-        consumed = None
+        update: dict[str, Any] | None = None
         if prepared:
             consumed = {
                 "all": prepared,
                 "l30": max(prepared - 30, 0),
                 "half": round(prepared / 2),
             }.get(choice)
-        if choice == "txt":
-            prepared, consumed = parse_amounts(event.data.get("reply_text"), prepared)
-        if consumed is None:
+            if choice == "txt":
+                consumed = parse_leftover(event.data.get("reply_text"), prepared)
+            if consumed is not None:
+                update = {"consumed": consumed}
+        elif choice == "txt":
+            dose, prepared, consumed = parse_dose_reply(
+                event.data.get("reply_text"), self.store.volume
+            )
+            if consumed is not None:
+                update = {"dose": dose, "prepared": prepared, "consumed": consumed}
+        if update is None:
             _LOGGER.info("Réponse non comprise : %s", event.data.get("reply_text"))
             return
-        self.store.update_entry(target, {"prepared": prepared, "consumed": consumed}, user)
+        self.store.update_entry(target, update, user)

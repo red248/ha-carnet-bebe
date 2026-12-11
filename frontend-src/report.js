@@ -353,7 +353,9 @@ async function exportCsv(client) {
   const d = client.data;
   const all = (await client.entries({ limit: 20000 })).entries;
   const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const lines = [["Date", "Heure", "Type", "Résumé", "Détails", "Préparé (ml)", "Bu (ml)", "Par", "Note"].map(cell).join(";")];
+  const lines = [
+    ["Date", "Heure", "Type", "Résumé", "Détails", `Réglage (${doseUnit(d.settings)})`, "Préparé (ml)", "Bu (ml)", "Par", "Note"].map(cell).join(";"),
+  ];
   for (const e of all) {
     lines.push(
       [
@@ -362,6 +364,7 @@ async function exportCsv(client) {
         TYPES[e.type]?.label || e.type,
         entryTitle(d, e),
         entryDetail(d, e),
+        e.type === "biberon" ? (e.dose ?? "") : "",
         e.type === "biberon" ? e.prepared : "",
         e.type === "biberon" ? e.consumed : "",
         e.updated_by || e.by_name || "",

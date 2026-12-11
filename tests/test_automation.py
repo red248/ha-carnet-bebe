@@ -16,7 +16,8 @@ from custom_components.carnet_bebe.const import (
     CONF_VITD_TIME,
     DOMAIN,
 )
-from custom_components.carnet_bebe.reminders import parse_amounts, parse_reply
+from custom_components.carnet_bebe.reminders import parse_dose_reply, parse_leftover
+from custom_components.carnet_bebe.store import bottle_volume
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.util import dt as dt_util
@@ -77,7 +78,7 @@ async def test_bottle_prompt(
     papa = async_mock_service(hass, "notify", "mobile_app_papa")
     maman = async_mock_service(hass, "notify", "mobile_app_maman")
     res = await hass.services.async_call(
-        DOMAIN, "ajouter_biberon", {"prepare": 210}, blocking=True, return_response=True
+        DOMAIN, "ajouter_biberon", {"reglage": 150}, blocking=True, return_response=True
     )
     freezer.tick(timedelta(minutes=19))
     async_fire_time_changed(hass)
@@ -89,7 +90,9 @@ async def test_bottle_prompt(
     assert len(papa) == 1 and len(maman) == 1
     data = papa[0].data
     assert data["title"] == "🍼 Combien Léo a bu ?"
+    assert data["message"].startswith("Biberon de 150 g (≈ 170 ml) préparé à ")
     actions = data["data"]["actions"]
+    assert actions[0]["title"] == "Tout bu (170 ml)"
     assert actions[0]["action"] == f"CARNET|{setup_entry.entry_id}|{res['id']}|all"
     assert actions[3]["behavior"] == "textInput"
     assert setup_entry.runtime_data.store.entries[res["id"]]["notified"] is True
@@ -100,7 +103,8 @@ async def test_bottle_prompt(
         context=Context(user_id=None),
     )
     await hass.async_block_till_done()
-    assert setup_entry.runtime_data.store.entries[res["id"]]["consumed"] == 170
+    # la réponse libre donne ce qui reste dans le biberon : 170 - 40
+    assert setup_entry.runtime_data.store.entries[res["id"]]["consumed"] == 130
     assert papa[-1].data["message"] == "clear_notification"
     assert maman[-1].data["data"]["tag"] == f"carnet_bebe_{res['id']}"
 
@@ -152,17 +156,28 @@ async def test_vitamin_d_reminder(
 
 
 def test_parse_reply() -> None:
-    """Réponses libres."""
-    assert parse_reply("150", 210) == 150
-    assert parse_reply("reste 40 ml", 210) == 170
-    assert parse_reply("Tout", 210) == 210
-    assert parse_reply("bof", 210) is None
-    assert parse_reply("", 210) is None
-    assert parse_amounts("150 120", None) == (150, 120)
-    assert parse_amounts("150", None) == (150, 150)
-    assert parse_amounts("150 reste 30", None) == (150, 120)
-    assert parse_amounts("reste 40", 210) == (210, 170)
-    assert parse_amounts("bof", None) == (None, None)
+    """Réponses libres : on répond par ce qui reste dans le biberon."""
+    assert parse_leftover("40", 210) == 170
+    assert parse_leftover("reste 40 ml", 210) == 170
+    assert parse_leftover("bu 150", 210) == 150
+    assert parse_leftover("Tout", 210) == 210
+    assert parse_leftover("la moitié", 210) == 105
+    assert parse_leftover("bof", 210) is None
+    assert parse_leftover("", 210) is None
+    vol = lambda dose: bottle_volume(dose, 1.14)  # noqa: E731
+    assert parse_dose_reply("150 30", vol) == (150, 170, 140)
+    assert parse_dose_reply("150", vol) == (150, 170, 170)
+    assert parse_dose_reply("150 reste 30", vol) == (150, 170, 140)
+    assert parse_dose_reply("150 bu 120", vol) == (150, 170, 120)
+    assert parse_dose_reply("bof", vol) == (None, None, None)
+
+
+def test_bottle_volume() -> None:
+    """Réglage de la machine -> volume réel, arrondi à 5 ml (exemples d'Émilien : 60, 150, 210)."""
+    doses = [60, 90, 120, 150, 180, 210, 240, 270, 300]
+    assert [bottle_volume(d, 1.14) for d in doses] == [70, 105, 135, 170, 205, 240, 275, 310, 340]
+    assert bottle_volume(150, 1) == 150
+    assert bottle_volume(None, 1.14) is None
 
 
 @pytest.mark.parametrize(
@@ -231,14 +246,14 @@ async def test_detected_bottle_time_only(
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "completer_biberon", {}, blocking=True)
     await hass.services.async_call(
-        DOMAIN, "completer_biberon", {"prepare": 150, "reste": 20}, blocking=True
+        DOMAIN, "completer_biberon", {"reglage": 150, "reste": 20}, blocking=True
     )
     done = setup_entry.runtime_data.store.entries[detected["id"]]
-    assert (done["prepared"], done["consumed"]) == (150, 130)
-    # la quantité proposée dans le formulaire suit toujours le dernier biberon
-    assert setup_entry.runtime_data.store.default_bottle_ml() == 150
-    setup_entry.runtime_data.store.save_settings({"bottle_follow_last": False})
-    assert setup_entry.runtime_data.store.default_bottle_ml() == 180
+    assert (done["dose"], done["prepared"], done["consumed"]) == (150, 170, 150)
+    # le réglage proposé dans le formulaire suit toujours le dernier biberon
+    assert setup_entry.runtime_data.store.default_dose() == 150
+    setup_entry.runtime_data.store.save_settings({"bottle_follow_last": False, "bottle_ml": 120})
+    assert setup_entry.runtime_data.store.default_dose() == 120
 
 
 @pytest.mark.parametrize(
@@ -262,16 +277,16 @@ async def test_prompt_without_amount(
     await hass.async_block_till_done()
     assert len(papa) == 1
     data = papa[0].data
-    assert data["message"] == "Quelle quantité et combien Léo a bu ?"
+    assert data["message"] == "Quel réglage, et combien il en reste ? (pour Léo)"
     actions = data["data"]["actions"]
     assert actions[0]["behavior"] == "textInput"
     assert actions[1] == {"action": "URI", "title": "Ouvrir le carnet", "uri": "/carnet-bebe"}
     hass.bus.async_fire(
-        "mobile_app_notification_action", {"action": actions[0]["action"], "reply_text": "150 120"}
+        "mobile_app_notification_action", {"action": actions[0]["action"], "reply_text": "150 30"}
     )
     await hass.async_block_till_done()
     done = setup_entry.runtime_data.store.entries[bottle["id"]]
-    assert (done["prepared"], done["consumed"]) == (150, 120)
+    assert (done["dose"], done["prepared"], done["consumed"]) == (150, 170, 140)
     assert papa[-1].data["message"] == "clear_notification"
 
 

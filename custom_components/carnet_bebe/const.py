@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "carnet_bebe"
-VERSION: Final = "0.4.2"
+VERSION: Final = "0.5.0"
 
 STORAGE_VERSION: Final = 1
 STORAGE_PREFIX: Final = DOMAIN  # fichier .storage/carnet_bebe.<storage_id>
@@ -95,6 +95,10 @@ MEAL_SLOTS: Final = ("matin", "midi", "gouter", "soir")
 MEAL_SLOT_HOURS: Final = {"matin": 8, "midi": 12, "gouter": 16, "soir": 19}
 FOOD_UNITS: Final = ("cuilleres", "g", "ml", "pot")
 
+# Biberons : le réglage de la machine (« dose », en g ou en ml d'eau) donne un volume réel plus grand
+# une fois la poudre ajoutée (volume = dose x coefficient, arrondi à 5 ml).
+DOSE_UNITS: Final = ("g", "ml")
+
 # Statuts d'aliment calculés (et forçables à la main pour eviter / tolere)
 FS_NEVER: Final = "jamais"
 FS_OBSERVATION: Final = "observation"
@@ -105,11 +109,13 @@ FS_AVOID: Final = "eviter"
 FOOD_OVERRIDES: Final = (FS_TOLERATED, FS_AVOID)
 
 DEFAULT_SETTINGS: Final = {
-    "bottle_ml": 180,
+    "bottle_ml": 150,  # réglage habituel de la machine (dans l'unité dose_unit)
     "bottle_follow_last": True,
-    "bottle_presets": [90, 120, 150, 180, 210, 240],
+    "bottle_presets": [60, 90, 120, 150, 180, 210, 240, 270, 300],
+    "dose_unit": "g",
+    "volume_factor": 1.14,
     "milks": ["Lait infantile", "Eau"],
-    "places": ["Maison", "Nounou"],
+    "places": ["Maison", "Nounou", "Ailleurs"],
     "observation_days": 3,
     "tolerance_exposures": 3,
     "allergen_reminder_days": 7,

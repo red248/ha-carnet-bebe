@@ -7,16 +7,31 @@ ajouter_biberon:
     heure: &id002
       selector:
         datetime: null
-    prepare:
-      example: 210
+    reglage:
+      example: 150
       selector:
         number:
           min: 0
           max: 1000
           step: 10
+    prepare:
+      example: 170
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: 5
           unit_of_measurement: mL
     bu:
-      example: 180
+      example: 160
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: 5
+          unit_of_measurement: mL
+    reste:
+      example: 10
       selector:
         number:
           min: 0
@@ -39,6 +54,12 @@ completer_biberon:
     id:
       selector:
         text: null
+    reglage:
+      selector:
+        number:
+          min: 0
+          max: 1000
+          step: 10
     prepare:
       selector:
         number:
@@ -279,3 +300,13 @@ resume:
     fin:
       selector:
         datetime: null
+convertir_biberons:
+  fields:
+    config_entry_id: *id001
+    coefficient:
+      example: 1.14
+      selector:
+        number:
+          min: 0.5
+          max: 2
+          step: 0.01

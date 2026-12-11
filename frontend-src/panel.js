@@ -25,41 +25,57 @@ function store(key, value) {
 
 /* Actions communes au panneau et à la carte. */
 const quick = {
-  async drink(ctx, id, how, value = null) {
+  /* Ce qui reste dans le biberon (ml, lu sur les graduations) : bu = volume réel − reste. */
+  async drink(ctx, id, left) {
     const b = ctx.client.data.byId.get(id);
-    if (!b || !b.prepared) return;
-    const prepared = b.prepared;
-    let consumed = value;
-    if (how === "all") consumed = prepared;
-    if (how && how.startsWith("r")) consumed = Math.max(prepared - Number(how.slice(1)), 0);
-    if (consumed === null || Number.isNaN(consumed)) return;
-    await ctx.client.saveEntry({ id, consumed });
-    toast(`🍼 ${consumed} ml bus sur ${prepared}`, { label: "Annuler", run: () => ctx.client.saveEntry({ id, consumed: null }) });
+    if (!b || !b.prepared || left === null || Number.isNaN(left)) return;
+    const consumed = Math.max(b.prepared - left, 0);
+    await ctx.client.saveEntry({ id, consumed, unknown: false });
+    toast(`🍼 ${consumed} ml bus${left > 0 ? ` (reste ${left} ml)` : ""}`, {
+      label: "Annuler",
+      run: () => ctx.client.saveEntry({ id, consumed: null }),
+    });
   },
-  async setQty(ctx, id, ml) {
-    const b = ctx.client.data.byId.get(id);
+  /* Réglage de la machine choisi : le volume réel est calculé avec le coefficient des réglages. */
+  async setQty(ctx, id, dose) {
+    const d = ctx.client.data;
+    const b = d.byId.get(id);
     if (!b) return;
-    const before = b.prepared ?? null;
-    await ctx.client.saveEntry({ id, prepared: ml });
-    toast(`🍼 Biberon de ${ml} ml`, { label: "Annuler", run: () => ctx.client.saveEntry({ id, prepared: before }) });
+    const before = { dose: b.dose ?? null, prepared: b.prepared ?? null };
+    const prepared = bottleVolume(d.settings, dose);
+    await ctx.client.saveEntry({ id, dose, prepared });
+    toast(`🍼 Biberon de ${dose} ${doseUnit(d.settings)} (${prepared} ml)`, {
+      label: "Annuler",
+      run: () => ctx.client.saveEntry({ id, ...before }),
+    });
   },
-  async newBottle(ctx, ml) {
+  async newBottle(ctx, dose) {
     const d = ctx.client.data;
     // Un biberon détecté il y a moins d'1 h sans quantité : c'est celui-là qu'on prépare.
     const detected = d.summary.bottles.pending
       .map((id) => d.byId.get(id))
       .find((e) => e && !e.prepared && Date.now() - new Date(e.ts) < HOUR);
-    if (detected) return quick.setQty(ctx, detected.id, ml);
+    if (detected) return quick.setQty(ctx, detected.id, dose);
+    const prepared = bottleVolume(d.settings, dose);
     const entry = await ctx.client.saveEntry({
       type: "biberon",
       ts: new Date().toISOString(),
-      prepared: ml,
+      dose,
+      prepared,
       consumed: null,
       milk: (d.settings.milks || [])[0] || null,
       place: (d.settings.places || [])[0] || null,
     });
-    toast(`🍼 Biberon de ${ml} ml noté`, { label: "Annuler", run: () => ctx.client.deleteEntry(entry.id) });
+    toast(`🍼 Biberon de ${dose} ${doseUnit(d.settings)} (${prepared} ml) noté`, {
+      label: "Annuler",
+      run: () => ctx.client.deleteEntry(entry.id),
+    });
     return entry;
+  },
+  /* « Je ne sais plus » : le biberon reste compté mais ne demande plus sa quantité. */
+  async skip(ctx, id) {
+    await ctx.client.saveEntry({ id, unknown: true });
+    toast("🍼 Biberon gardé sans quantité", { label: "Annuler", run: () => ctx.client.saveEntry({ id, unknown: false }) });
   },
   async sleep(ctx) {
     const current = ctx.client.data.summary.sleep.current;
@@ -107,7 +123,12 @@ async function bottleAct(host, act, el) {
       return true;
     case "drink":
       host.st.other = null;
-      await quick.drink(host.ctx, id, v);
+      await quick.drink(host.ctx, id, Number(v));
+      return true;
+    case "skip":
+      host.st.other = null;
+      host.st.fixQty = null;
+      await quick.skip(host.ctx, id);
       return true;
     case "other":
       host.st.other = host.st.other === id ? null : id;
@@ -117,12 +138,12 @@ async function bottleAct(host, act, el) {
     case "drink-val": {
       const input = host.shadowRoot.querySelector('[data-f="other-ml"]');
       const val = parseInt(input?.value, 10);
-      if (Number.isNaN(val)) {
-        toast("Indiquez la quantité bue en ml");
+      if (Number.isNaN(val) || val < 0) {
+        toast("Indiquez ce qui reste dans le biberon, en ml");
         return true;
       }
       host.st.other = null;
-      await quick.drink(host.ctx, id, null, val);
+      await quick.drink(host.ctx, id, val);
       return true;
     }
     case "new-bottle":

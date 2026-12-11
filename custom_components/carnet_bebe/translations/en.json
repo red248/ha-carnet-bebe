@@ -208,7 +208,7 @@
   "services": {
     "ajouter_biberon": {
       "name": "Add a bottle",
-      "description": "Logs a bottle. Without “drunk”, it stays to be completed (a notification can ask for it).",
+      "description": "Logs a bottle. Without “drunk” or “left”, it stays to be completed (a notification can ask for it).",
       "fields": {
         "config_entry_id": {
           "name": "Baby",
@@ -222,13 +222,21 @@
           "name": "Note",
           "description": ""
         },
+        "reglage": {
+          "name": "Setting",
+          "description": "Amount set on the machine (g or ml of water, see the log settings). The real volume uses the factor. Defaults to the last bottle."
+        },
         "prepare": {
           "name": "Prepared",
-          "description": "Prepared amount, defaults to the settings."
+          "description": "Real volume in the bottle, when known (overrides the calculation)."
         },
         "bu": {
           "name": "Drunk",
           "description": "Amount actually drunk."
+        },
+        "reste": {
+          "name": "Left",
+          "description": "Amount left in the bottle (drunk = real volume − left)."
         },
         "lait": {
           "name": "Milk",
@@ -252,9 +260,13 @@
           "name": "ID",
           "description": "Empty = last bottle to complete."
         },
+        "reglage": {
+          "name": "Setting",
+          "description": "Amount set on the machine, when not known yet."
+        },
         "prepare": {
           "name": "Prepared",
-          "description": "Prepared amount, when not known yet (detected bottle)."
+          "description": "Real volume in the bottle, when known (overrides the calculation)."
         },
         "bu": {
           "name": "Drunk",
@@ -263,6 +275,20 @@
         "reste": {
           "name": "Left",
           "description": "Amount left in the bottle."
+        }
+      }
+    },
+    "convertir_biberons": {
+      "name": "Convert old bottles",
+      "description": "Once, after updating to 0.5.0: bottles logged before (prepared = machine setting) switch to the real volume. The setting is kept, the volume becomes setting × factor and the recorded leftover is kept. Bottles already converted are skipped.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
+        },
+        "coefficient": {
+          "name": "Factor",
+          "description": "Real volume ÷ setting. Defaults to the log settings."
         }
       }
     },

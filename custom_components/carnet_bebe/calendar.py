@@ -36,7 +36,10 @@ class CarnetCalendar(CarnetEntity, CalendarEntity):
             end = parse_ts(entry.get("end")) or max(dt_util.utcnow(), start + POINT)
         else:
             end = start + POINT
-        title, desc = describe(entry, self.coordinator.store.catalog(), first_ids)
+        store = self.coordinator.store
+        title, desc = describe(
+            entry, store.catalog(), first_ids, store.settings.get("dose_unit") or "g"
+        )
         return CalendarEvent(
             start=dt_util.as_local(start),
             end=dt_util.as_local(max(end, start + timedelta(minutes=1))),

@@ -89,6 +89,47 @@ function entryTime(e) {
   return fmt.time(e.ts);
 }
 
+/* Biberons : le réglage de la machine (« dose », en g ou en ml d'eau) donne un volume réel plus grand
+   une fois la poudre ajoutée. Même calcul que le serveur : dose × coefficient, arrondi à 5 ml. */
+function bottleVolume(settings, dose) {
+  if (dose === null || dose === undefined || dose === "") return null;
+  const factor = Number(settings.volume_factor) || 1;
+  return Math.floor((Number(dose) * factor) / 5 + 0.5) * 5;
+}
+
+function doseUnit(settings) {
+  return settings.dose_unit || "g";
+}
+
+/* « 150 g · 170 ml », ou « 170 ml » pour un biberon saisi directement en ml. */
+function bottleAmount(settings, e) {
+  if (!e.prepared) return "";
+  return e.dose ? `${e.dose} ${doseUnit(settings)} · ${e.prepared} ml` : `${e.prepared} ml`;
+}
+
+/* Restes proposés après un biberon (ml), selon les graduations. */
+const LEFTOVERS = [10, 20, 30, 40, 50, 60, 80, 100];
+
+/* Quantités en pots : fractions plutôt que décimales. */
+const POT_STEPS = [0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1, 1.5, 2];
+const FRACTIONS = [
+  [0.25, "¼"],
+  [1 / 3, "⅓"],
+  [0.5, "½"],
+  [2 / 3, "⅔"],
+  [0.75, "¾"],
+];
+
+function fmtPot(qty) {
+  const n = Number(qty) || 0;
+  const whole = Math.floor(n + 0.01);
+  const rest = n - whole;
+  const frac = FRACTIONS.find(([v]) => Math.abs(v - rest) < 0.02);
+  if (frac) return whole ? `${whole}${frac[1]}` : frac[1];
+  if (Math.abs(rest) < 0.02) return String(whole);
+  return fmt.num(n, 2);
+}
+
 const UNITS = { cuilleres: "c.", g: "g", ml: "ml", pot: "pot" };
 const UNIT_NAMES = { cuilleres: "cuillères", g: "grammes", ml: "ml", pot: "pot(s)" };
 
@@ -390,8 +431,11 @@ function foodEmoji(data, id) {
 function entryTitle(data, e) {
   switch (e.type) {
     case "biberon": {
-      if (!e.prepared && (e.consumed === null || e.consumed === undefined)) return "Biberon · quantité à indiquer";
-      if (e.consumed === null || e.consumed === undefined) return `Biberon ${e.prepared} ml · à compléter`;
+      const pending = e.consumed === null || e.consumed === undefined;
+      const dose = e.dose ? `${e.dose} ${doseUnit(data.settings)} · ` : "";
+      if (pending && e.unknown) return `Biberon ${dose}quantité bue inconnue`;
+      if (!e.prepared && pending) return "Biberon · quantité à indiquer";
+      if (pending) return `Biberon ${dose}${e.prepared} ml · à compléter`;
       if (e.prepared && e.prepared !== e.consumed) return `Biberon ${e.consumed} ml bus sur ${e.prepared}`;
       return `Biberon ${e.consumed} ml`;
     }
@@ -429,6 +473,7 @@ function entryTitle(data, e) {
 function entryDetail(data, e) {
   const parts = [];
   if (e.type === "biberon") {
+    if (e.dose && e.consumed !== null && e.consumed !== undefined) parts.push(`réglage ${e.dose} ${doseUnit(data.settings)}`);
     if (e.milk) parts.push(e.milk);
     if (e.place) parts.push(e.place);
     if (e.auto) parts.push("détecté");

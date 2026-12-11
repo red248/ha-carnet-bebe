@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
+import math
 from typing import Any
 from uuid import uuid4
 
@@ -19,6 +20,7 @@ from .const import (
     CARE_KINDS,
     DEFAULT_SETTINGS,
     DIAPER_KINDS,
+    DOSE_UNITS,
     ENTRY_TYPES,
     FOOD_OVERRIDES,
     FOOD_UNITS,
@@ -73,8 +75,11 @@ TS = vol.All(vol.NotIn(["", None]), normalize_ts)
 
 FIELDS: dict[str, dict] = {
     T_BOTTLE: {
+        # dose = réglage de la machine (g ou ml d'eau) ; prepared / consumed = ml réels dans le biberon
+        vol.Optional("dose"): _opt_number(0, 1000, int),
         vol.Optional("prepared"): _opt_number(0, 1000, int),
         vol.Optional("consumed"): _opt_number(0, 1000, int),
+        vol.Optional("unknown"): bool,  # « Je ne sais plus » : ne plus demander la quantité
         vol.Optional("milk"): _opt_text(60),
         vol.Optional("place"): _opt_text(60),
         vol.Optional("auto"): bool,
@@ -149,6 +154,8 @@ SETTINGS_SCHEMA = vol.Schema(
         vol.Optional("bottle_presets"): vol.All(
             [vol.All(vol.Coerce(int), vol.Range(min=10, max=500))], vol.Length(max=10)
         ),
+        vol.Optional("dose_unit"): vol.In(DOSE_UNITS),
+        vol.Optional("volume_factor"): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=2)),
         vol.Optional("milks"): vol.All(
             [vol.All(str, vol.Strip, vol.Length(min=1, max=40))], vol.Length(max=10)
         ),
@@ -170,6 +177,13 @@ SETTINGS_SCHEMA = vol.Schema(
         ),
     }
 )
+
+
+def bottle_volume(dose: float | None, factor: float) -> int | None:
+    """Volume réel (ml) d'un biberon d'après le réglage de la machine, arrondi à 5 ml."""
+    if dose is None:
+        return None
+    return int(math.floor(dose * factor / 5 + 0.5) * 5)
 
 
 def validate_entry(kind: str, data: dict, *, partial: bool = False) -> dict:
@@ -446,18 +460,23 @@ class CarnetStore:
         return out
 
     @callback
-    def default_bottle_ml(self) -> int | None:
-        """Quantité proposée : celle du dernier biberon (48 h) ou la quantité habituelle."""
+    def volume(self, dose: float | None) -> int | None:
+        """Volume réel (ml) pour un réglage de la machine, avec le coefficient des réglages."""
+        return bottle_volume(dose, float(self.settings.get("volume_factor") or 1))
+
+    @callback
+    def default_dose(self) -> int | None:
+        """Réglage proposé : celui du dernier biberon (48 h) ou le réglage habituel."""
         if self.settings.get("bottle_follow_last", True):
             now = dt_util.utcnow()
             for e in self.sorted_entries():
-                if e["type"] != T_BOTTLE or not e.get("prepared"):
+                if e["type"] != T_BOTTLE or not e.get("dose"):
                     continue
                 age = now - datetime.fromisoformat(e["ts"])
                 if age < timedelta(0):
                     continue
                 if age <= timedelta(hours=48):
-                    return int(e["prepared"])
+                    return int(e["dose"])
                 break
         return self.settings.get("bottle_ml")
 
@@ -466,11 +485,36 @@ class CarnetStore:
         """Dernier biberon dont la quantité bue n'est pas encore saisie."""
         now = dt_util.utcnow()
         for e in self.sorted_entries():
-            if e["type"] != T_BOTTLE or e.get("consumed") is not None:
+            if e["type"] != T_BOTTLE or e.get("consumed") is not None or e.get("unknown"):
                 continue
             if now - datetime.fromisoformat(e["ts"]) <= max_age:
                 return e
         return None
+
+    @callback
+    def convert_bottles(self, factor: float | None = None) -> int:
+        """Passe les biberons notés avant la 0.5.0 au volume réel.
+
+        Avant, « préparé » était le réglage de la machine et « bu » = réglage - reste lu sur le
+        biberon. Le réglage devient « dose », le préparé devient le volume réel (dose x coefficient)
+        et le bu = volume réel - même reste. Les biberons déjà convertis (avec « dose ») sont ignorés.
+        """
+        factor = float(factor or self.settings.get("volume_factor") or 1)
+        count = 0
+        for e in self.entries.values():
+            if e["type"] != T_BOTTLE or "dose" in e or not e.get("prepared"):
+                continue
+            old = int(e["prepared"])
+            new = bottle_volume(old, factor)
+            e["dose"] = old
+            e["prepared"] = new
+            if e.get("consumed") is not None:
+                left = max(old - int(e["consumed"]), 0)
+                e["consumed"] = max(new - left, 0)
+            count += 1
+        if count:
+            self._changed("import")
+        return count
 
     @callback
     def export(self) -> dict[str, Any]:

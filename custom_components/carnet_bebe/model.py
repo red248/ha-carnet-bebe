@@ -113,7 +113,7 @@ def bottle_stats(entries: list[dict], now: datetime, tz: tzinfo) -> dict[str, An
             out["today_prepared"] += b.get("prepared") or 0
         if now - ts <= timedelta(hours=24):
             out["last24"] += consumed or 0
-        if consumed is None and now - ts <= timedelta(hours=24):
+        if consumed is None and not b.get("unknown") and now - ts <= timedelta(hours=24):
             out["pending"].append(b["id"])
     if past:
         out["last"] = past[-1]

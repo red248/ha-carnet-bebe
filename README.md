@@ -13,10 +13,14 @@ Home Assistant.
 ## Ce qu'il fait
 
 **Biberons**
-- en deux appuis : la quantité préparée (boutons 60 → 300 ml), puis ce qui a été bu (« Tout bu », « Reste 10/20/30/50 », ou la valeur exacte), tout de suite ou plus tard ;
-- détection automatique d'une machine (BabyBrezza…) par sa consommation électrique (optionnel) : seule l'heure est notée, la quantité se choisit ensuite ;
-- notification actionnable sur les téléphones des parents si le biberon n'est pas rempli au bout d'1 h (réglable), avec une réponse libre
-  (« 150 120 » = 150 préparés, 120 bus) ; la réponse de l'un efface la notification chez l'autre ; **pas de notification la nuit** (21:00 → 07:30, réglable) ;
+- en deux appuis : le **réglage de la machine** (boutons 60 → 300 g, ou ml d'eau), puis **ce qui reste dans le biberon** en ml
+  (« Tout bu », 10 → 100 ml, ou la valeur exacte), tout de suite ou plus tard ; « Je ne sais plus » pour un biberon oublié ;
+- **volume réel** : la poudre ajoute du volume (150 g donnent environ 170 ml). Le carnet calcule le volume avec un coefficient
+  réglable (1,14 par défaut, arrondi à 5 ml) ; tout ce qui est bu est compté en ml réels ;
+- détection automatique d'une machine (BabyBrezza…) par sa consommation électrique (optionnel) : seule l'heure est notée, le réglage se choisit ensuite ;
+- notification actionnable sur les téléphones des parents si le biberon n'est pas rempli au bout d'1 h (réglable) : « Tout bu », « Il reste ~30 ml »,
+  « La moitié » ou réponse libre en ml restants (« 150 30 » = réglage 150, reste 30 ml, pour un biberon détecté) ;
+  la réponse de l'un efface la notification chez l'autre ; **pas de notification la nuit** (21:00 → 07:30, réglable) ;
 - lait du jour, sur 24 h glissantes, moyennes (sur les jours complets), intervalle habituel et prochain biberon estimé ;
 - graphiques : lait bu par jour (7/14/30 jours, « ? » pour les jours aux biberons non remplis) et rythme de la semaine.
 
@@ -57,8 +61,13 @@ Home Assistant.
 4. Optionnel (bouton **Configurer**, administrateur) : téléphones à notifier, délai de la question
    « combien a-t-il bu ? », rappel de vitamine D, capteur de puissance de la machine à biberons.
 
-Les réglages du quotidien (quantités proposées, laits, lieux, repas proposés, durée d'observation, rappel des
-allergènes, nuit sans notification, page du bouton 🏠…) se font dans le panneau (⚙️), par n'importe quel parent.
+Les réglages du quotidien (réglages proposés et unité de la machine, coefficient du volume réel, laits, lieux,
+repas proposés, durée d'observation, rappel des allergènes, nuit sans notification, page du bouton 🏠…) se font
+dans le panneau (⚙️), par n'importe quel parent.
+
+**Mise à jour depuis une version antérieure à 0.5.0** : avant, « préparé » était le réglage de la machine.
+Pour passer les biberons déjà notés au volume réel, lancez une fois l'action `carnet_bebe.convertir_biberons`
+(administrateur) : le réglage est gardé, le volume devient réglage × coefficient et le reste noté est conservé.
 
 ## Entités (exemple pour un bébé nommé « Léo »)
 
@@ -78,10 +87,10 @@ allergènes, nuit sans notification, page du bouton 🏠…) se font dans le pan
 ## Exemples d'actions
 
 ```yaml
-# Bouton Zigbee près de la machine : un biberon préparé, à compléter plus tard
+# Bouton Zigbee près de la machine : un biberon préparé (réglage 150), à compléter plus tard
 action: carnet_bebe.ajouter_biberon
 data:
-  prepare: 210
+  reglage: 150
 
 # « Il reste 40 ml » sur le dernier biberon à compléter
 action: carnet_bebe.completer_biberon
