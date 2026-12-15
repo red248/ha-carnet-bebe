@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from typing import Any
 
@@ -30,7 +31,9 @@ from .const import (
     SYMPTOMS_URGENT,
 )
 from .foods import ALLERGENS, CATEGORIES
+from .rappels import STATUSES as RECALL_STATUSES
 from .store import normalize_ts
+from .veille import RappelConsoError
 
 DEFAULT_DAYS = 45
 
@@ -51,6 +54,12 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_settings,
         ws_export,
         ws_import,
+        ws_brand_save,
+        ws_brand_delete,
+        ws_product_save,
+        ws_product_delete,
+        ws_recall_status,
+        ws_recall_check,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -151,6 +160,7 @@ async def ws_data(
                 "notify": bool(entry.options.get(CONF_NOTIFY)),
                 "machine": bool(entry.options.get(CONF_MACHINE_SENSOR)),
             },
+            "rappels": runtime.veille.panel_data() if runtime.veille else None,
             "user": {"id": user.id, "name": user.name, "is_admin": user.is_admin},
         },
     )
@@ -339,3 +349,126 @@ async def ws_import(
     _entry, runtime = _runtime(hass, msg["entry_id"])
     added: Any = runtime.store.import_data(msg["data"])
     connection.send_result(msg["id"], {"added": added})
+
+
+# Veille des rappels ------------------------------------------------------------------
+BILAN_TIMEOUT = 40
+
+
+async def _bilan(veille, **target) -> dict:
+    """Bilan juste après un ajout ; en cas d'échec, il sera refait à la prochaine vérification."""
+    try:
+        async with asyncio.timeout(BILAN_TIMEOUT):
+            return await veille.async_bilan(**target)
+    except (RappelConsoError, TimeoutError) as err:
+        return {"ok": False, "erreur": str(err) or "délai dépassé"}
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "carnet_bebe/rappels/marque",
+        ENTRY_ID: str,
+        vol.Required("marque"): dict,
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_brand_save(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Suit une marque (ou la modifie), puis fait le bilan de ses rappels passés."""
+    _entry, runtime = _runtime(hass, msg["entry_id"])
+    veille = runtime.veille
+    brand = veille.save_brand(msg["marque"], connection.user)
+    bilan = None if brand.get("bilan_ok") else await _bilan(veille, brand_id=brand["id"])
+    connection.send_result(msg["id"], {"marque": brand, "bilan": bilan})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "carnet_bebe/rappels/marque/delete",
+        ENTRY_ID: str,
+        vol.Required("item_id"): str,
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_brand_delete(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Ne plus suivre une marque."""
+    _entry, runtime = _runtime(hass, msg["entry_id"])
+    runtime.veille.delete_brand(msg["item_id"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "carnet_bebe/rappels/produit",
+        ENTRY_ID: str,
+        vol.Required("produit"): dict,
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_product_save(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Ajoute ou modifie un produit ; un nouveau code-barres est cherché dans tout l'historique."""
+    _entry, runtime = _runtime(hass, msg["entry_id"])
+    veille = runtime.veille
+    product = veille.save_product(msg["produit"], connection.user)
+    bilan = None
+    if product.get("gtin") and not product.get("bilan_ok"):
+        bilan = await _bilan(veille, product_id=product["id"])
+    connection.send_result(msg["id"], {"produit": product, "bilan": bilan})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "carnet_bebe/rappels/produit/delete",
+        ENTRY_ID: str,
+        vol.Required("item_id"): str,
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_product_delete(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Retire un produit."""
+    _entry, runtime = _runtime(hass, msg["entry_id"])
+    runtime.veille.delete_product(msg["item_id"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "carnet_bebe/rappels/statut",
+        ENTRY_ID: str,
+        vol.Required("fiches"): vol.All([str], vol.Length(min=1, max=300)),
+        vol.Required("statut"): vol.In(RECALL_STATUSES),
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_recall_status(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """« Pas chez nous », « Je l'ai », « Réglé »."""
+    _entry, runtime = _runtime(hass, msg["entry_id"])
+    count = runtime.veille.set_status(msg["fiches"], msg["statut"], connection.user)
+    connection.send_result(msg["id"], {"modifiees": count})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "carnet_bebe/rappels/verifier", ENTRY_ID: str}
+)
+@websocket_api.async_response
+@_guard
+async def ws_recall_check(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Vérifie tout de suite."""
+    _entry, runtime = _runtime(hass, msg["entry_id"])
+    connection.send_result(msg["id"], await runtime.veille.async_check())

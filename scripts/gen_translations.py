@@ -218,6 +218,14 @@ SERVICES = {
             "id": t(("Identifiant", ""), ("ID", "")),
         },
     ),
+    "verifier_rappels": (
+        t("Vérifier les rappels", "Check recalls"),
+        t(
+            "Interroge RappelConso tout de suite et prévient si un produit d'une marque suivie est rappelé.",
+            "Queries RappelConso now and alerts if a product of a followed brand is recalled.",
+        ),
+        {**ENTRY},
+    ),
     "resume": (
         t("Résumé", "Summary"),
         t(
@@ -310,12 +318,15 @@ ENTITIES = {
         "sommeil_aujourd_hui": t("Sommeil aujourd'hui", "Sleep today"),
         "poids": t("Poids", "Weight"),
         "age": t("Âge", "Age"),
+        "rappels_a_verifier": t("Rappels à vérifier", "Recalls to check"),
+        "veille_rappels": t("Veille rappels", "Recall watch"),
     },
     "binary_sensor": {
         "biberon_a_completer": t("Biberon à compléter", "Bottle to complete"),
         "observation_en_cours": t("Observation en cours", "Observation in progress"),
         "dort": t("Dort", "Sleeping"),
         "vitamine_d_donnee": t("Vitamine D donnée", "Vitamin D given"),
+        "rappel_produit": t("Rappel de produit", "Product recall"),
     },
     "calendar": {"journal": t("Journal", "Log")},
 }

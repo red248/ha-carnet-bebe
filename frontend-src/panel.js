@@ -7,6 +7,9 @@ const TABS = [
   ["sante", "mdi:chart-bell-curve-cumulative", "Santé"],
   ["journal", "mdi:notebook-outline", "Journal"],
 ];
+/* Onglets hors de la barre (ouverts depuis une tuile, un bandeau ou une notification) */
+const EXTRA_TABS = [["rappels", "mdi:shield-check-outline", "Rappels"]];
+const ALL_TABS = [...TABS, ...EXTRA_TABS];
 
 function navigate(path) {
   history.pushState(null, "", path);
@@ -213,8 +216,13 @@ class CarnetBebePanel extends HTMLElement {
       other: null,
       newBottle: false,
       allPending: false,
+      rcOpen: null,
+      rcDone: false,
+      rcBilan: false,
+      rcChecking: false,
     };
-    if (!TABS.some(([k]) => k === this.st.tab)) this.st.tab = "accueil";
+    if (!ALL_TABS.some(([k]) => k === this.st.tab)) this.st.tab = "accueil";
+    this._onLocation = () => this._tabFromUrl(true);
     this.older = [];
     this.noMore = false;
     this.healthExtra = null;
@@ -255,9 +263,20 @@ class CarnetBebePanel extends HTMLElement {
     if (this.client && !this._off) this._listen();
     clearInterval(this._tick);
     this._tick = setInterval(() => this._softRender(), 30000);
+    window.addEventListener("location-changed", this._onLocation);
+    this._tabFromUrl(true);
+  }
+
+  /* ?tab=rappels (notification) : ouvre l'onglet demandé, même si le panneau était déjà chargé. */
+  _tabFromUrl(render = false) {
+    const tab = new URLSearchParams(location.search).get("tab");
+    if (!tab || !ALL_TABS.some(([k]) => k === tab) || tab === this.st.tab) return;
+    this.st.tab = tab;
+    if (render && this.data) this.render();
   }
 
   disconnectedCallback() {
+    window.removeEventListener("location-changed", this._onLocation);
     clearInterval(this._tick);
     if (this._off) {
       this._off();
@@ -266,9 +285,8 @@ class CarnetBebePanel extends HTMLElement {
   }
 
   async _init() {
-    const params = new URLSearchParams(location.search);
-    if (params.get("tab") && TABS.some(([k]) => k === params.get("tab"))) this.st.tab = params.get("tab");
-    this.shadowRoot.innerHTML = `<style>${PANEL_CSS}</style><div class="page-bg"></div>
+    this._tabFromUrl();
+    this.shadowRoot.innerHTML = `<style>${PANEL_CSS}${RECALL_CSS}</style><div class="page-bg"></div>
       <main><div class="hero-slot"></div><div class="view"><div class="empty">Chargement…</div></div></main>
       <nav class="dock"><div class="in">
         <button data-act="home" aria-label="Retour au dashboard">${icon("mdi:home", "currentColor", 26)}</button>
@@ -278,6 +296,8 @@ class CarnetBebePanel extends HTMLElement {
     this.$hero = this.shadowRoot.querySelector(".hero-slot");
     this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
     this.shadowRoot.addEventListener("input", (ev) => this._input(ev));
+    // photo de rappel introuvable : on la retire, l'icône dessous reste visible
+    this.shadowRoot.addEventListener("error", (ev) => ev.target?.matches?.("img[data-rc-pic]") && ev.target.remove(), true);
     this.shadowRoot.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" && ev.target.dataset?.f === "other-ml") {
         this.shadowRoot.querySelector('[data-act="drink-val"]')?.click();
@@ -328,7 +348,7 @@ class CarnetBebePanel extends HTMLElement {
 
   hero() {
     const d = this.data;
-    const tab = TABS.find(([k]) => k === this.st.tab);
+    const tab = ALL_TABS.find(([k]) => k === this.st.tab);
     const date = new Date().toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
     const name =
       this.babies.length > 1
@@ -353,7 +373,7 @@ class CarnetBebePanel extends HTMLElement {
     if (this.st.foodFilter === null) this.st.foodFilter = d.summary.counts.tested ? "tested" : "all";
     this.shadowRoot.querySelectorAll('nav.dock [data-act="tab"]').forEach((b) => b.classList.toggle("on", b.dataset.v === tab));
     if (tab === "sante" && !this.healthExtra) this._loadHealth();
-    const view = { accueil: viewToday, biberons: viewBottles, aliments: viewFoods, sante: viewHealth, journal: viewJournal }[tab];
+    const view = { accueil: viewToday, biberons: viewBottles, aliments: viewFoods, sante: viewHealth, journal: viewJournal, rappels: viewRecalls }[tab];
     this.$hero.innerHTML = this.hero();
     this.$main.innerHTML = view(this);
     if (focus) {
@@ -440,10 +460,12 @@ class CarnetBebePanel extends HTMLElement {
     const ctx = this.ctx;
     try {
       if (await bottleAct(this, act, el)) return;
+      if (await recallAct(this, act, el)) return;
       switch (act) {
         case "tab":
           this.st.tab = v;
-          store("tab", v);
+          // les onglets hors de la barre (Rappels) ne deviennent pas l'onglet d'arrivée
+          if (TABS.some(([k]) => k === v)) store("tab", v);
           if (el.dataset.type !== undefined) this.st.journalType = el.dataset.type;
           this.render();
           window.scrollTo?.(0, 0);

@@ -3,7 +3,16 @@
 from pathlib import Path
 
 ROOT = Path(__file__).parent.parent
-ORDER = ["core.js", "sheet.js", "charts.js", "forms.js", "views.js", "report.js", "panel.js"]
+ORDER = [
+    "core.js",
+    "sheet.js",
+    "charts.js",
+    "forms.js",
+    "views.js",
+    "report.js",
+    "rappels.js",
+    "panel.js",
+]
 OUT = ROOT / "custom_components/carnet_bebe/frontend/carnet-bebe.js"
 
 parts = [

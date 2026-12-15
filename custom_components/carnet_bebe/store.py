@@ -179,6 +179,11 @@ SETTINGS_SCHEMA = vol.Schema(
 )
 
 
+def empty_rappels() -> dict[str, Any]:
+    """Veille des rappels vide : marques et produits suivis, fiches retenues, état."""
+    return {"marques": [], "produits": [], "fiches": {}, "semaine": [], "etat": {}}
+
+
 def bottle_volume(dose: float | None, factor: float) -> int | None:
     """Volume réel (ml) d'un biberon d'après le réglage de la machine, arrondi à 5 ml."""
     if dose is None:
@@ -230,6 +235,7 @@ class CarnetStore:
         self.custom_foods: dict[str, dict] = {}
         self.overrides: dict[str, dict] = {}
         self.settings: dict[str, Any] = dict(DEFAULT_SETTINGS)
+        self.rappels: dict[str, Any] = empty_rappels()
         self.revision = 0
         self._listeners: list[Listener] = []
 
@@ -240,6 +246,7 @@ class CarnetStore:
         self.custom_foods = data.get("custom_foods", {})
         self.overrides = data.get("overrides", {})
         self.settings = {**DEFAULT_SETTINGS, **data.get("settings", {})}
+        self.rappels = {**empty_rappels(), **data.get("rappels", {})}
 
     async def async_flush(self) -> None:
         """Écrit tout de suite (au déchargement)."""
@@ -256,6 +263,7 @@ class CarnetStore:
             "custom_foods": self.custom_foods,
             "overrides": self.overrides,
             "settings": self.settings,
+            "rappels": self.rappels,
         }
 
     @callback
@@ -279,6 +287,11 @@ class CarnetStore:
                 listener(action, entry)
             except Exception:
                 _LOGGER.exception("Erreur dans un abonné du carnet")
+
+    @callback
+    def rappels_changed(self) -> None:
+        """La veille des rappels a changé (marques, fiches, état) : sauvegarde et rafraîchit."""
+        self._changed("rappels")
 
     # Catalogue -----------------------------------------------------------
     @callback

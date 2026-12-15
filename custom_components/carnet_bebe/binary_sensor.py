@@ -6,7 +6,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from homeassistant.components.binary_sensor import BinarySensorEntity, BinarySensorEntityDescription
+from homeassistant.components.binary_sensor import (
+    BinarySensorDeviceClass,
+    BinarySensorEntity,
+    BinarySensorEntityDescription,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -41,6 +45,16 @@ BINARY_SENSORS: tuple[CarnetBinaryDescription, ...] = (
     CarnetBinaryDescription(
         key="vitamine_d_donnee",
         is_on_fn=lambda s: s["care"]["vitamin_d_today"],
+    ),
+    CarnetBinaryDescription(
+        key="rappel_produit",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        is_on_fn=lambda s: bool(s["rappels"]["a_verifier"] or s["rappels"]["en_cours"]),
+        attrs_fn=lambda s: {
+            "a_verifier": s["rappels"]["a_verifier"],
+            "en_cours": s["rappels"]["en_cours"],
+            "urgent": s["rappels"]["urgent"],
+        },
     ),
 )
 

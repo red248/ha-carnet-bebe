@@ -183,6 +183,12 @@
       },
       "age": {
         "name": "Âge"
+      },
+      "rappels_a_verifier": {
+        "name": "Rappels à vérifier"
+      },
+      "veille_rappels": {
+        "name": "Veille rappels"
       }
     },
     "binary_sensor": {
@@ -197,6 +203,9 @@
       },
       "vitamine_d_donnee": {
         "name": "Vitamine D donnée"
+      },
+      "rappel_produit": {
+        "name": "Rappel de produit"
       }
     },
     "calendar": {
@@ -531,6 +540,16 @@
         "id": {
           "name": "Identifiant",
           "description": ""
+        }
+      }
+    },
+    "verifier_rappels": {
+      "name": "Vérifier les rappels",
+      "description": "Interroge RappelConso tout de suite et prévient si un produit d'une marque suivie est rappelé.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Bébé",
+          "description": "Utile seulement si plusieurs bébés sont suivis."
         }
       }
     },

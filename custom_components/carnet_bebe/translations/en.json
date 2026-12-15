@@ -183,6 +183,12 @@
       },
       "age": {
         "name": "Age"
+      },
+      "rappels_a_verifier": {
+        "name": "Recalls to check"
+      },
+      "veille_rappels": {
+        "name": "Recall watch"
       }
     },
     "binary_sensor": {
@@ -197,6 +203,9 @@
       },
       "vitamine_d_donnee": {
         "name": "Vitamin D given"
+      },
+      "rappel_produit": {
+        "name": "Product recall"
       }
     },
     "calendar": {
@@ -531,6 +540,16 @@
         "id": {
           "name": "ID",
           "description": ""
+        }
+      }
+    },
+    "verifier_rappels": {
+      "name": "Check recalls",
+      "description": "Queries RappelConso now and alerts if a product of a followed brand is recalled.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Baby",
+          "description": "Only needed when several babies are tracked."
         }
       }
     },

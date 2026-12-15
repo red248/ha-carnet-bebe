@@ -43,13 +43,26 @@ Home Assistant.
 - couches (pipi / selles, aspect, sang ou glaires à signaler), sommeil en un appui, grandes premières ;
 - journal complet, modifiable, avec qui a noté quoi ; export CSV et sauvegarde JSON (import possible).
 
+**Rappels de produits (RappelConso)**
+- vous notez les **marques** que vous utilisez (lait, petits pots, couches, soins, siège auto, poussette…) ; environ
+  130 marques bébé sont proposées à la saisie, toute autre marque peut être tapée ;
+- le carnet lit les **rappels officiels** ([RappelConso](https://rappel.conso.gouv.fr), données publiques) toutes les 2 h
+  et prévient les deux parents sur leur téléphone quand un rappel touche une de leurs marques : photo, motif,
+  « que faire », boutons **« Pas chez nous »** / **« Je l'ai »** (la réponse de l'un efface l'alerte chez l'autre) ;
+- marque « rayon bébé seulement » pour celles qui vendent aussi pour les adultes (Alnatura, Weleda…) ;
+- **produits** facultatifs : code-barres (scan avec l'app Home Assistant), lots et dates (DDM, DLC), ou nom du modèle
+  pour le matériel ; si le **code-barres et le lot** correspondent exactement à un rappel urgent (aliment touchant
+  la santé, risque de blessure, d'étouffement…), l'alerte est **critique** et sonne même en silencieux ;
+- **bilan** à l'ajout d'une marque : rappels des aliments de l'année et du matériel depuis 2021 (occasion, prêt), à trier une fois ;
+- liste des rappels **rayon bébé de la semaine** en France ; pas d'alerte non urgente la nuit (elle part le matin).
+
 **Intégration à Home Assistant**
 - un **panneau** dans la barre latérale (au nom du bébé), pensé pour le téléphone et aussi pour les écrans muraux,
   avec une barre flottante et un bouton 🏠 vers le dashboard de votre choix ;
 - une **carte** pour les dashboards : `type: custom:carnet-bebe-card` ;
 - des **entités** pour vos automatisations et dashboards (voir plus bas) ;
 - un **calendrier** avec tout le journal et des lignes lisibles dans le **journal de bord** ;
-- des **actions** (`carnet_bebe.ajouter_biberon`, `ajouter_repas`, `sommeil`, `resume`…) ;
+- des **actions** (`carnet_bebe.ajouter_biberon`, `ajouter_repas`, `sommeil`, `resume`, `verifier_rappels`…) ;
 - l'événement `carnet_bebe_entree` à chaque ajout, modification ou suppression.
 
 ## Installation
@@ -82,6 +95,9 @@ Pour passer les biberons déjà notés au volume réel, lancez une fois l'action
 | `sensor.leo_derniere_couche`, `sensor.leo_couches_aujourd_hui`, `sensor.leo_sommeil_aujourd_hui` | quotidien |
 | `sensor.leo_poids`, `sensor.leo_age` | croissance (percentile OMS en attribut) |
 | `binary_sensor.leo_biberon_a_completer`, `binary_sensor.leo_observation_en_cours`, `binary_sensor.leo_dort`, `binary_sensor.leo_vitamine_d_donnee` | états |
+| `binary_sensor.leo_rappel_de_produit` | un rappel attend les parents (à vérifier, ou « je l'ai » pas encore réglé) |
+| `sensor.leo_rappels_a_verifier` | nombre de rappels en attente (fiches en attribut) |
+| `sensor.leo_veille_rappels` | dernière vérification réussie (diagnostic, dernière erreur en attribut) |
 | `calendar.leo_journal` | tout le journal dans l'agenda |
 
 ## Exemples d'actions
@@ -103,6 +119,10 @@ data:
   aliments: ["carotte"]
   moment: midi
 
+# Vérifier les rappels tout de suite (sinon : toutes les 2 h)
+action: carnet_bebe.verifier_rappels
+response_variable: rappels
+
 # Synthèse (pour un résumé du soir, un assistant…)
 action: carnet_bebe.resume
 response_variable: carnet
@@ -111,8 +131,14 @@ response_variable: carnet
 ## Données et vie privée
 
 Tout est enregistré dans `.storage/carnet_bebe.<identifiant>` (fichier privé de Home Assistant), donc inclus
-dans les sauvegardes. Rien n'est envoyé ailleurs. Retirer l'intégration **ne supprime pas** les données :
+dans les sauvegardes. Le journal n'est envoyé nulle part. Retirer l'intégration **ne supprime pas** les données :
 en la rajoutant, le formulaire propose de reprendre le carnet existant.
+
+Seule la veille des rappels sort sur Internet, et seulement si au moins une marque ou un produit est suivi :
+toutes les 2 h, elle télécharge les fiches récentes du jeu de données public RappelConso
+(`data.economie.gouv.fr`) et les compare dans Home Assistant. Le nom d'une marque ou un code-barres n'est envoyé
+qu'au moment de son ajout, pour le bilan. Les photos des produits rappelés sont affichées depuis
+`rappel.conso.gouv.fr`.
 
 ## Développement
 
@@ -136,7 +162,9 @@ Both parents share it live from the Home Assistant app.
 
 It adds a sidebar panel, a dashboard card (`custom:carnet-bebe-card`), sensors, a calendar, logbook entries,
 actions and an optional actionable notification (“How much did they drink?”) and bottle-maker detection
-from a power sensor. The user interface is in French for now; translations of the configuration, entities
+from a power sensor. A **product recall watch** checks the official French recall database (RappelConso, open
+data) every 2 hours and alerts both parents when one of their brands is recalled; an exact barcode + lot match
+on an urgent recall triggers a critical notification. The user interface is in French for now; translations of the configuration, entities
 and actions are available in English.
 
 Not a medical device — always follow your paediatrician's advice.

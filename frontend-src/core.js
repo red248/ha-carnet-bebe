@@ -1,6 +1,6 @@
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.4.2";
+const CB_VERSION = "0.6.0";
 
 /* Couleurs : biberons rose, repas orange, couches turquoise, sommeil violet, soins vert… */
 const TYPES = {
@@ -416,6 +416,31 @@ class CarnetClient {
 
   importData(data) {
     return this._mutate(this.ws("import", { data }));
+  }
+
+  /* Veille des rappels */
+  saveBrand(marque) {
+    return this._mutate(this.ws("rappels/marque", { marque }));
+  }
+
+  deleteBrand(id) {
+    return this._mutate(this.ws("rappels/marque/delete", { item_id: id }));
+  }
+
+  saveProduct(produit) {
+    return this._mutate(this.ws("rappels/produit", { produit }));
+  }
+
+  deleteProduct(id) {
+    return this._mutate(this.ws("rappels/produit/delete", { item_id: id }));
+  }
+
+  recallStatus(fiches, statut) {
+    return this._mutate(this.ws("rappels/statut", { fiches, statut }));
+  }
+
+  recallCheck() {
+    return this._mutate(this.ws("rappels/verifier"));
   }
 }
 

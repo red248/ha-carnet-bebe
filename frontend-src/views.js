@@ -280,6 +280,7 @@ function viewToday(p) {
     tile(TYPES.sommeil.icon, TYPES.sommeil.color, "Sommeil", fmt.dur(s.today_sleep_min), sleeping ? `dort depuis ${fmt.time(sleeping.ts)}` : s.sleep.last ? `réveillé ${fmt.ago(s.sleep.last.end)}` : ""),
     tile(TYPES.repas.icon, TYPES.repas.color, "Repas", `${s.today_meals}`, s.new_today.length ? `★ ${s.new_today.map((id) => esc(foodName(d, id))).join(", ")}` : s.last_meal ? `dernier ${fmt.ago(s.last_meal.ts)}` : "pas encore", 'data-act="tab" data-v="aliments"'),
   ];
+  tiles.push(recallTile(p, tile));
   if (vit) {
     tiles.push(
       s.care.vitamin_d_today
@@ -289,6 +290,7 @@ function viewToday(p) {
   }
   return `<div class="grid two">
     <div class="grid">
+      ${recallBanner(p)}
       ${bottleBlock(p)}
       <div class="actions">${actionHtml}</div>
       ${observationBanner(p)}

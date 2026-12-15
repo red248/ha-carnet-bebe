@@ -16,6 +16,7 @@ from . import model
 from .const import CONF_BIRTH_DATE, CONF_SEX, DOMAIN, SEX_BOY
 from .foods import ALLERGENS
 from .store import CarnetStore
+from .veille import summary as veille_summary
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ class CarnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     @callback
     def compute(self) -> dict[str, Any]:
         """Calcule la synthèse maintenant."""
-        return model.summary(
+        data = model.summary(
             list(self.store.entries.values()),
             self.store.catalog(),
             self.store.overrides,
@@ -67,6 +68,8 @@ class CarnetCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             dt_util.now(),
             dt_util.get_default_time_zone(),
         )
+        data["rappels"] = veille_summary(self.store.rappels)
+        return data
 
     async def _async_update_data(self) -> dict[str, Any]:
         return self.compute()

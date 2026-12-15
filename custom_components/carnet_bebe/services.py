@@ -148,6 +148,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
         )
         return {"id": bottle["id"], "reglage": dose, "prepare": prepared, "bu": consumed}
 
+    async def verifier_rappels(call: ServiceCall) -> ServiceResponse:
+        runtime = _runtime(hass, call)
+        result = await runtime.veille.async_check()
+        return {**result, **runtime.coordinator.compute()["rappels"]}
+
     async def convertir_biberons(call: ServiceCall) -> ServiceResponse:
         store = _runtime(hass, call).store
         return {"convertis": store.convert_bottles(call.data.get("coefficient"))}
@@ -304,6 +309,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             },
             "aliments": foods,
             "croissance": summary["growth"][-5:],
+            "rappels": summary["rappels"],
             "entrees": sorted(entries, key=lambda e: parse_ts(e["ts"])),
         }
 
@@ -340,6 +346,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 vol.Exclusive("reste", "quantite"): ml,
             }
         ),
+        supports_response=opt_resp,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        "verifier_rappels",
+        verifier_rappels,
+        schema=vol.Schema({vol.Optional(ATTR_ENTRY): cv.string}),
         supports_response=opt_resp,
     )
     async_register_admin_service(

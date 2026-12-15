@@ -3,7 +3,7 @@
 /* ===== core.js ===== */
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.4.2";
+const CB_VERSION = "0.6.0";
 
 /* Couleurs : biberons rose, repas orange, couches turquoise, sommeil violet, soins vert… */
 const TYPES = {
@@ -419,6 +419,31 @@ class CarnetClient {
 
   importData(data) {
     return this._mutate(this.ws("import", { data }));
+  }
+
+  /* Veille des rappels */
+  saveBrand(marque) {
+    return this._mutate(this.ws("rappels/marque", { marque }));
+  }
+
+  deleteBrand(id) {
+    return this._mutate(this.ws("rappels/marque/delete", { item_id: id }));
+  }
+
+  saveProduct(produit) {
+    return this._mutate(this.ws("rappels/produit", { produit }));
+  }
+
+  deleteProduct(id) {
+    return this._mutate(this.ws("rappels/produit/delete", { item_id: id }));
+  }
+
+  recallStatus(fiches, statut) {
+    return this._mutate(this.ws("rappels/statut", { fiches, statut }));
+  }
+
+  recallCheck() {
+    return this._mutate(this.ws("rappels/verifier"));
   }
 }
 
@@ -2494,6 +2519,7 @@ function viewToday(p) {
     tile(TYPES.sommeil.icon, TYPES.sommeil.color, "Sommeil", fmt.dur(s.today_sleep_min), sleeping ? `dort depuis ${fmt.time(sleeping.ts)}` : s.sleep.last ? `réveillé ${fmt.ago(s.sleep.last.end)}` : ""),
     tile(TYPES.repas.icon, TYPES.repas.color, "Repas", `${s.today_meals}`, s.new_today.length ? `★ ${s.new_today.map((id) => esc(foodName(d, id))).join(", ")}` : s.last_meal ? `dernier ${fmt.ago(s.last_meal.ts)}` : "pas encore", 'data-act="tab" data-v="aliments"'),
   ];
+  tiles.push(recallTile(p, tile));
   if (vit) {
     tiles.push(
       s.care.vitamin_d_today
@@ -2503,6 +2529,7 @@ function viewToday(p) {
   }
   return `<div class="grid two">
     <div class="grid">
+      ${recallBanner(p)}
       ${bottleBlock(p)}
       <div class="actions">${actionHtml}</div>
       ${observationBanner(p)}
@@ -3174,6 +3201,756 @@ function importJson(client) {
   input.click();
 }
 
+/* ===== rappels.js ===== */
+/* Onglet « Rappels » : veille RappelConso des marques et produits de bébé (fiches, marques, produits). */
+
+const RECALL_LEVELS = {
+  lot: { label: "Votre lot est concerné", short: "Votre lot", color: "#ff6e6e", icon: "mdi:alert-octagon-outline" },
+  reference: { label: "Votre référence est concernée", short: "Votre référence", color: "#ffb74d", icon: "mdi:barcode" },
+  marque: { label: "Une de vos marques", short: "Votre marque", color: "#90caf9", icon: "mdi:tag-outline" },
+};
+const RECALL_STATUS = {
+  nouveau: { label: "À vérifier", color: "#ffca28" },
+  je_l_ai: { label: "Chez nous", color: "#ff8a65" },
+  pas_chez_nous: { label: "Pas chez nous", color: "#81c784" },
+  regle: { label: "Réglé", color: "#81c784" },
+};
+const RECALL_DATES = { "date limite de consommation": "DLC", "date de durabilité minimale": "DDM" };
+
+const RECALL_CSS = `
+  .rc-card { background: var(--g-inner); border: 1px solid rgba(255,255,255,.09); border-radius: 22px; padding: 12px; }
+  .rc-card + .rc-card { margin-top: 10px; }
+  .rc-card.crit { border-color: rgba(255,110,110,.85); box-shadow: 0 0 0 1px rgba(255,110,110,.35), 0 0 22px rgba(255,82,82,.25); }
+  .rc-card.ours { border-color: rgba(255,138,101,.6); }
+  .rc-top { display: flex; gap: 12px; align-items: flex-start; width: 100%; text-align: left; }
+  .rc-img, .rc-thumb { position: relative; flex: none; display: grid; place-items: center; overflow: hidden;
+    width: 64px; height: 64px; border-radius: 14px; background: rgba(255,255,255,.06); }
+  .rc-thumb { width: 44px; height: 44px; border-radius: 12px; }
+  .rc-img img, .rc-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #fff; }
+  .rc-brand { font-size: 12.5px; font-weight: 700; color: var(--cb-muted); letter-spacing: .2px; }
+  .rc-title { font-size: 15.5px; font-weight: 700; line-height: 1.25; margin-top: 2px; }
+  .rc-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .rc-text { font-size: 13.5px; line-height: 1.4; margin-top: 10px; color: rgba(255,255,255,.88); }
+  .rc-text b { color: #fff; }
+  .rc-ids { font-size: 12.5px; color: var(--cb-muted); margin-top: 8px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+  .rc-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  .rc-acts .btn { min-height: 42px; padding: 8px 14px; font-size: 14px; }
+  .rc-acts .btn.no { background: rgba(129,199,132,.16); border-color: rgba(129,199,132,.45); }
+  .rc-acts .btn.yes { background: rgba(255,138,101,.18); border-color: rgba(255,138,101,.55); }
+  .rc-acts a { color: #90caf9; font-weight: 700; font-size: 13.5px; text-decoration: none; margin-left: auto; padding: 6px 2px; }
+  .rc-more { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--cb-line); display: grid; gap: 8px; font-size: 13.5px; line-height: 1.45; }
+  .rc-more .k { color: var(--cb-muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
+  .rc-row { display: flex; align-items: center; gap: 12px; padding: 9px 2px; border-bottom: 1px solid var(--cb-line); width: 100%; text-align: left; color: inherit; text-decoration: none; }
+  .rc-row:last-child { border-bottom: 0; }
+  .rc-status { display: flex; align-items: center; gap: 12px; }
+  .rc-status .big { font-size: 16px; font-weight: 800; }
+  .rc-banner { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; }
+  .rc-empty-ok { display: flex; align-items: center; gap: 12px; padding: 6px 2px; }
+  .rc-sources { font-size: 12px; color: var(--cb-muted); line-height: 1.5; }
+  .rc-sources a { color: #90caf9; }
+`;
+
+/* Formulaires (marque, produit) : petits compléments au style des fenêtres */
+const RECALL_SHEET_CSS = `<style>
+  .lot-row { display: grid; grid-template-columns: 1fr 150px 42px; gap: 8px; margin-bottom: 8px; align-items: center; }
+  .lot-row .mini { height: 46px; }
+  .sugg { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .gtin-row { display: flex; gap: 8px; }
+  .gtin-row input { flex: 1; font-variant-numeric: tabular-nums; letter-spacing: .5px; }
+  .gtin-row .chip { flex: none; min-height: 46px; }
+  .ok { color: #81c784; } .warn { color: #ffca28; }
+</style>`;
+
+function safeUrl(url) {
+  const u = String(url || "");
+  return /^https:\/\/([a-z0-9-]+\.)*gouv\.fr\//i.test(u) ? u : null;
+}
+
+function capFirst(text) {
+  const s = String(text || "").replace(/\s*¤\s*/g, " · ").trim();
+  return s ? s[0].toUpperCase() + s.slice(1) : "";
+}
+
+function titleCase(text) {
+  return String(text || "")
+    .split(" ")
+    .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : w))
+    .join(" ");
+}
+
+function splitPipes(value) {
+  return String(value || "")
+    .split(/[|¤]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/* Chiffre de contrôle d'un code-barres EAN-8, UPC-A, EAN-13, GTIN-14. */
+function gtinValid(code) {
+  const d = String(code || "").replace(/\D/g, "");
+  if (![8, 12, 13, 14].includes(d.length)) return false;
+  const digits = d.split("").map(Number);
+  const check = digits.pop();
+  const sum = digits.reverse().reduce((acc, n, i) => acc + n * (i % 2 === 0 ? 3 : 1), 0);
+  return (10 - (sum % 10)) % 10 === check;
+}
+
+/* Photo du produit posée sur une icône : si elle ne charge pas (site en maintenance…), l'icône reste. */
+function recallPic(url, cls = "rc-img", size = 28) {
+  const src = safeUrl(url);
+  return `<span class="${cls}">${icon("mdi:package-variant", "#90caf9", size)}${
+    src ? `<img data-rc-pic src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""
+  }</span>`;
+}
+
+function needsFamily(f) {
+  return f.statut === "je_l_ai" || (f.statut === "nouveau" && !f.bilan);
+}
+
+function recallRank(f) {
+  const m = f.match || {};
+  const level = m.critique ? 0 : { lot: 1, reference: 2, marque: 3 }[m.niveau] ?? 3;
+  return (f.statut === "je_l_ai" ? 0 : 10) + level - (m.urgent ? 0.5 : 0);
+}
+
+function sortRecalls(list) {
+  return [...list].sort(
+    (a, b) => recallRank(a) - recallRank(b) || String(b.rec.date_publication || "").localeCompare(String(a.rec.date_publication || "")),
+  );
+}
+
+function recallBrand(r, f) {
+  const names = (f.match.marques || []).map((id) => r.marques.find((b) => b.id === id)?.name).filter(Boolean);
+  return names.length ? names.join(", ") : titleCase(f.rec.marque_produit || "");
+}
+
+function recallProducts(r, f) {
+  return (f.match.produits || []).map((id) => r.produits.find((p) => p.id === id)?.name).filter(Boolean);
+}
+
+function recallImages(rec) {
+  return splitPipes(rec.liens_vers_les_images).map(safeUrl).filter(Boolean);
+}
+
+/* « Code-barres 3350033877672 · lot 26245pc · DLC 30 mai 2027 », une ligne par produit visé. */
+function recallIdents(rec, limit = 3) {
+  const raw = Array.isArray(rec.identification_produits) ? rec.identification_produits : rec.identification_produits ? [rec.identification_produits] : [];
+  const lines = raw.map((s) => {
+    const [gtin, lot, type, d1, d2] = `${s}$$$$`.split("$");
+    const parts = [];
+    if (gtin.trim()) parts.push(`Code-barres ${gtin.trim()}`);
+    if (lot.trim()) parts.push(/^tous/i.test(lot.trim()) ? capFirst(lot.trim()) : `lot ${lot.trim()}`);
+    const kind = RECALL_DATES[type.trim()];
+    if (kind && d1) parts.push(`${kind} ${d2 ? `du ${fmt.date(d1)} au ${fmt.date(d2)}` : fmt.date(d1)}`);
+    return parts.join(" · ");
+  });
+  const shown = lines.filter(Boolean).slice(0, limit);
+  const more = lines.filter(Boolean).length - shown.length;
+  return shown.map(esc).join("<br>") + (more > 0 ? `<br>+ ${more} autre${more > 1 ? "s" : ""} (voir la fiche)` : "");
+}
+
+function recallBadges(f) {
+  const m = f.match || {};
+  const lv = RECALL_LEVELS[m.niveau] || RECALL_LEVELS.marque;
+  const badges = [];
+  if (m.critique) badges.push(`<span class="badge" style="--b-bg:rgba(255,82,82,.85);--b-fg:#fff">🚨 Urgent · votre lot</span>`);
+  else badges.push(`<span class="badge" style="--b-bg:${tint(lv.color, 26)}">${icon(lv.icon, lv.color, 14)} ${esc(lv.short)}</span>`);
+  if (m.urgent && !m.critique) badges.push(`<span class="badge" style="--b-bg:rgba(255,112,67,.22)">Danger pour la santé</span>`);
+  if (m.niveau === "reference" && m.lot === "non_concerne") badges.push(`<span class="badge" style="--b-bg:rgba(129,199,132,.2)">Vos lots notés : pas dans la liste</span>`);
+  if (f.bilan && f.statut === "nouveau") badges.push(`<span class="badge">Bilan</span>`);
+  if (f.statut !== "nouveau") {
+    const st = RECALL_STATUS[f.statut];
+    badges.push(`<span class="badge" style="--b-bg:${tint(st.color, 24)}">${esc(st.label)}${f.decide_par ? ` · ${esc(f.decide_par)}` : ""}</span>`);
+  }
+  if (f.rouverte) badges.push(`<span class="badge" style="--b-bg:rgba(255,202,40,.22)">Rouverte : votre lot y est</span>`);
+  return badges.join("");
+}
+
+function recallCard(p, f, { compact = false } = {}) {
+  const r = p.data.rappels;
+  const rec = f.rec;
+  const m = f.match || {};
+  const open = p.st.rcOpen === f.numero;
+  const img = recallImages(rec)[0];
+  const products = recallProducts(r, f);
+  const published = rec.date_publication ? fmt.dateShort(rec.date_publication) : "";
+  const todo = splitPipes(rec.conduites_a_tenir_par_le_consommateur).map((s) => s.toLowerCase());
+  const motif = capFirst(rec.motif_rappel);
+  const link = safeUrl(rec.lien_vers_la_fiche_rappel);
+  const pdf = safeUrl(rec.lien_vers_affichette_pdf);
+  const st = f.statut;
+  const acts =
+    st === "nouveau"
+      ? `<button class="btn no" data-act="rc-status" data-v="pas_chez_nous" data-id="${esc(f.numero)}">Pas chez nous</button>
+         <button class="btn yes" data-act="rc-status" data-v="je_l_ai" data-id="${esc(f.numero)}">Je l'ai</button>`
+      : st === "je_l_ai"
+        ? `<button class="btn primary" data-act="rc-status" data-v="regle" data-id="${esc(f.numero)}">Réglé ✓</button>
+           <button class="btn no" data-act="rc-status" data-v="pas_chez_nous" data-id="${esc(f.numero)}">Finalement non</button>`
+        : `<button class="btn" data-act="rc-status" data-v="nouveau" data-id="${esc(f.numero)}">Remettre à vérifier</button>`;
+  const more = [];
+  if (st === "je_l_ai" || open) {
+    if (rec.modalites_de_compensation) more.push(`<div><div class="k">Compensation</div>${esc(capFirst(rec.modalites_de_compensation))}</div>`);
+    if (rec.numero_contact) {
+      const tel = String(rec.numero_contact).replace(/[^\d+]/g, "");
+      more.push(`<div><div class="k">Service consommateur</div><a href="tel:${esc(tel)}" style="color:#90caf9">${esc(rec.numero_contact)}</a></div>`);
+    }
+    if (rec.date_de_fin_de_la_procedure_de_rappel) more.push(`<div><div class="k">Rappel jusqu'au</div>${esc(fmt.date(rec.date_de_fin_de_la_procedure_de_rappel))}</div>`);
+  }
+  if (open) {
+    if (rec.description_complementaire_risque) more.push(`<div><div class="k">Risque</div>${esc(capFirst(rec.description_complementaire_risque))}</div>`);
+    if (rec.preconisations_sanitaires) more.push(`<div><div class="k">Santé</div>${esc(capFirst(rec.preconisations_sanitaires))}</div>`);
+    if (rec.informations_complementaires_publiques) more.push(`<div><div class="k">Informations</div>${esc(capFirst(rec.informations_complementaires_publiques))}</div>`);
+    if (rec.modeles_ou_references) more.push(`<div><div class="k">Modèles, références</div>${esc(capFirst(rec.modeles_ou_references))}</div>`);
+    if (rec.distributeurs) more.push(`<div><div class="k">Vendu chez</div>${esc(capFirst(rec.distributeurs))}</div>`);
+    const sold = [rec.date_debut_commercialisation, rec.date_date_fin_commercialisation].filter(Boolean);
+    if (sold.length === 2) more.push(`<div><div class="k">Vendu</div>du ${esc(fmt.date(sold[0]))} au ${esc(fmt.date(sold[1]))}</div>`);
+  }
+  return `<div class="rc-card ${m.critique ? "crit" : ""} ${st === "je_l_ai" ? "ours" : ""}">
+    <button class="rc-top" data-act="rc-open" data-id="${esc(f.numero)}" aria-expanded="${open}">
+      ${recallPic(img)}
+      <span class="grow">
+        <div class="rc-brand">${esc(recallBrand(r, f))}${published ? ` · ${esc(published)}` : ""}</div>
+        <div class="rc-title">${esc(capFirst(rec.libelle))}</div>
+        ${products.length ? `<div class="small muted" style="margin-top:2px">Votre produit : ${esc(products.join(", "))}</div>` : ""}
+        <div class="rc-badges">${recallBadges(f)}</div>
+      </span>
+      <span class="muted" style="font-size:18px">${open ? "▴" : "▾"}</span>
+    </button>
+    ${!compact || open ? `${motif ? `<div class="rc-text">${esc(motif)}</div>` : ""}
+    ${todo.length ? `<div class="rc-text"><b>Que faire :</b> ${esc(todo.join(" · "))}</div>` : ""}
+    <div class="rc-ids">${recallIdents(rec, open ? 40 : 3)}</div>` : ""}
+    ${more.length ? `<div class="rc-more">${more.join("")}</div>` : ""}
+    <div class="rc-acts">${acts}
+      ${link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">Fiche officielle ↗</a>` : ""}
+      ${open && pdf ? `<a href="${esc(pdf)}" target="_blank" rel="noopener noreferrer" style="margin-left:0">Affichette ↗</a>` : ""}
+    </div>
+  </div>`;
+}
+
+function recallAgo(iso) {
+  return iso ? fmt.ago(iso) : "jamais";
+}
+
+function viewRecalls(p) {
+  const d = p.data;
+  const r = d.rappels;
+  if (!r) return `<div class="card empty">Veille des rappels indisponible.</div>`;
+  const etat = r.etat || {};
+  const open = sortRecalls(r.fiches.filter(needsFamily));
+  const bilan = sortRecalls(r.fiches.filter((f) => f.statut === "nouveau" && f.bilan));
+  const done = r.fiches.filter((f) => f.statut === "pas_chez_nous" || f.statut === "regle");
+  const brands = r.marques;
+  const failing = etat.last_error && (!etat.last_ok || String(etat.last_error_at || "") > String(etat.last_ok));
+  const checking = p.st.rcChecking || etat.en_cours;
+  const urgent = open.some((f) => f.match.urgent);
+  const shieldColor = open.length ? (urgent ? "#ff6e6e" : "#ffca28") : "#81c784";
+
+  const status = !brands.length && !r.produits.length
+    ? `<div class="card">${head("mdi:shield-search", "#90caf9", "Veille des rappels")}
+        <div class="rc-text" style="margin-top:0">Notez les marques que vous utilisez pour bébé (lait, petits pots, couches, soins, siège auto, poussette…).
+        Le carnet vérifie les rappels officiels plusieurs fois par jour et vous prévient si l'une d'elles est concernée.</div>
+        <button class="btn primary block" style="margin-top:14px" data-act="rc-brand">${icon("mdi:plus", "#fff", 20)} Ajouter une marque</button>
+      </div>`
+    : `<div class="card"><div class="rc-status">
+        ${bubble(open.length ? "mdi:shield-alert" : "mdi:shield-check", shieldColor, 48, 26)}
+        <span class="grow"><div class="big">${open.length ? `${open.length} rappel${open.length > 1 ? "s" : ""} vous concerne${open.length > 1 ? "nt" : ""} peut-être` : "Rien à signaler"}</div>
+          <div class="small muted">${brands.length} marque${brands.length > 1 ? "s" : ""}${r.produits.length ? ` · ${r.produits.length} produit${r.produits.length > 1 ? "s" : ""}` : ""} · vérifié ${esc(recallAgo(etat.last_ok))}</div></span>
+        <button class="pill" data-act="rc-check" ${checking ? "disabled" : ""}>${checking ? "Vérification…" : `${icon("mdi:refresh", "#90caf9", 17)} Vérifier`}</button>
+      </div>
+      ${failing ? `<div class="alert red" style="margin-top:12px">${esc(etat.last_error)} (${esc(recallAgo(etat.last_error_at))}). Nouvel essai automatique dans 2 h.</div>` : ""}
+      ${r.notifications ? "" : `<div class="hint small muted" style="margin-top:10px">Pas encore d'alerte sur les téléphones : un administrateur peut les choisir dans les options de l'intégration « Carnet de bébé ».</div>`}
+    </div>`;
+
+  const openHtml = open.length
+    ? `<div class="card">${head("mdi:shield-alert", shieldColor, "À vérifier", `${open.length}`)}${open.map((f) => recallCard(p, f)).join("")}</div>`
+    : "";
+
+  const bilanHtml = bilan.length
+    ? `<div class="card">${head("mdi:history", "#90caf9", "Rappels passés de vos marques", `${bilan.length}`)}
+        <div class="small muted" style="margin-bottom:10px">À trier une fois : aliments rappelés cette année, matériel depuis 2021 (occasion, prêt…).
+        Seuls la référence, le lot et les dates de la fiche officielle font foi.</div>
+        ${(p.st.rcBilan ? bilan : bilan.slice(0, 3)).map((f) => recallCard(p, f, { compact: true })).join("")}
+        <div class="chips" style="margin-top:12px">
+          ${bilan.length > 3 ? `<button class="chip" data-act="rc-bilan">${p.st.rcBilan ? "Réduire" : `Voir les ${bilan.length}`}</button>` : ""}
+          <button class="chip" data-act="rc-bulk">${icon("mdi:check-all", "#81c784", 18)} Tout marquer « pas chez nous »</button>
+        </div></div>`
+    : "";
+
+  const catIcon = (b) => (r.categories[b.category] || r.categories.autre || { icon: "mdi:tag-outline" }).icon;
+  const brandRows = brands
+    .map((b) => {
+      const products = r.produits.filter((x) => x.brand_id === b.id);
+      const known = b.bilan_ok ? (b.bilan_n ? `${b.bilan_n} rappel${b.bilan_n > 1 ? "s" : ""} connu${b.bilan_n > 1 ? "s" : ""}` : "aucun rappel connu") : "bilan à faire";
+      const sub = [b.scope === "bebe" ? "rayon bébé seulement" : "tous ses rappels", known];
+      const prods = products
+        .map((x) => `${esc(x.name)}${x.gtin ? "" : x.models?.length ? "" : ` <span class="warn">(code-barres à ajouter)</span>`}`)
+        .join(", ");
+      return `<button class="list-item" data-act="rc-brand" data-id="${esc(b.id)}">
+        ${bubble(catIcon(b), "#90caf9", 40, 21)}
+        <span class="grow"><div class="t">${esc(b.name)}</div><div class="s">${esc(sub.join(" · "))}</div>${prods ? `<div class="s">${prods}</div>` : ""}</span>
+        <span class="muted">›</span></button>`;
+    })
+    .join("");
+  const orphans = r.produits.filter((x) => !x.brand_id || !brands.some((b) => b.id === x.brand_id));
+  const orphanRows = orphans
+    .map(
+      (x) => `<button class="list-item" data-act="rc-product" data-id="${esc(x.id)}">${bubble("mdi:barcode", "#90caf9", 40, 21)}
+        <span class="grow"><div class="t">${esc(x.name)}</div><div class="s">${esc(x.gtin || "sans code-barres")}</div></span><span class="muted">›</span></button>`,
+    )
+    .join("");
+  const brandsHtml = brands.length || orphans.length
+    ? `<div class="card">${head("mdi:tag-multiple-outline", "#90caf9", "Vos marques", `<button class="pill" data-act="rc-brand">+ Marque</button>`)}
+        ${brandRows}${orphanRows}
+        <div class="small muted" style="margin-top:10px">Un produit avec son code-barres et son lot permet l'alerte urgente (qui sonne même en silencieux) si ce lot précis est rappelé.</div>
+      </div>`
+    : "";
+
+  const week = r.semaine || [];
+  const weekHtml = `<div class="card">${head("mdi:calendar-week", "#90caf9", "Cette semaine en France", `<span class="muted small">rayon bébé</span>`)}
+    ${
+      week.length
+        ? week
+            .map((w) => {
+              const link = safeUrl(w.lien);
+              const inner = `${recallPic(w.image, "rc-thumb", 22)}
+                <span class="grow"><div class="t ellipsis">${esc(w.libelle)}</div><div class="s ellipsis">${esc(w.marque || "Sans marque")} · ${esc(fmt.dateShort(w.date))}${w.urgent ? ` · <span style="color:#ff8a80">danger</span>` : ""}</div></span>
+                ${link ? `<span class="muted">↗</span>` : ""}`;
+              return link ? `<a class="rc-row" href="${esc(link)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : `<div class="rc-row">${inner}</div>`;
+            })
+            .join("")
+        : `<div class="empty">${etat.last_ok ? "Aucun rappel bébé cette semaine." : "La liste apparaît après la première vérification."}</div>`
+    }</div>`;
+
+  const doneHtml = done.length
+    ? `<div class="card">${head("mdi:check-circle-outline", "#81c784", "Déjà vérifiés", `<button class="pill" data-act="rc-done">${p.st.rcDone ? "Masquer" : `Afficher (${done.length})`}</button>`)}
+        ${p.st.rcDone ? sortRecalls(done).map((f) => recallCard(p, f, { compact: true })).join("") : ""}</div>`
+    : "";
+
+  const about = `<div class="card rc-sources">Source : <a href="https://rappel.conso.gouv.fr" target="_blank" rel="noopener noreferrer">RappelConso</a>, le site officiel des rappels
+    (données publiques, vérifiées toutes les 2 h). Une marque concernée ne veut pas dire que votre produit l'est : seuls la référence, le lot et les dates de la fiche officielle font foi.
+    Rien d'autre que les noms de marques et les codes-barres cherchés ne quitte Home Assistant.</div>`;
+
+  return `<div class="grid two">
+    <div class="grid">${status}${openHtml}${
+      brands.length && !open.length
+        ? `<div class="card rc-empty-ok">${bubble("mdi:shield-check", "#81c784", 40, 22)}<span class="grow small">Aucun rappel en cours pour vos marques. Vous serez prévenus dès qu'une fiche les concerne.</span></div>`
+        : ""
+    }${bilanHtml}</div>
+    <div class="grid">${brandsHtml}${weekHtml}${doneHtml}${about}</div>
+  </div>`;
+}
+
+/* Bandeau et tuile de l'onglet « Aujourd'hui ». */
+function recallBanner(p) {
+  const r = p.data.rappels;
+  if (!r) return "";
+  const open = sortRecalls(r.fiches.filter(needsFamily));
+  if (!open.length) return "";
+  const top = open[0];
+  const urgent = open.some((f) => f.match.urgent);
+  const label = open.length > 1 ? `${open.length} rappels de produits` : top.statut === "je_l_ai" ? "Rappel en cours" : "Rappel de produit";
+  return `<button class="alert ${urgent ? "red" : ""} rc-banner" data-act="tab" data-v="rappels">
+    ${icon(urgent ? "mdi:shield-alert" : "mdi:shield-alert-outline", urgent ? "#ff8a80" : "#ffca28", 24)}
+    <span class="grow"><b>${esc(label)}</b> · ${esc(recallBrand(r, top))} — ${esc(capFirst(top.rec.libelle))}</span><span>›</span></button>`;
+}
+
+function recallTile(p, tile) {
+  const r = p.data.rappels;
+  if (!r) return "";
+  const open = r.fiches.filter(needsFamily);
+  const followed = r.marques.length + r.produits.length;
+  if (!followed) return tile("mdi:shield-search", "#90caf9", "Rappels", "Veille", "ajouter vos marques", 'data-act="tab" data-v="rappels"');
+  if (open.length) {
+    const urgent = open.some((f) => f.match.urgent);
+    return tile("mdi:shield-alert", urgent ? "#ff6e6e" : "#ffca28", "Rappels", `${open.length} à vérifier`, esc(recallBrand(r, sortRecalls(open)[0])), 'data-act="tab" data-v="rappels"');
+  }
+  return tile("mdi:shield-check", "#81c784", "Rappels", "Rien à signaler", `${r.marques.length} marque${r.marques.length > 1 ? "s" : ""} suivie${r.marques.length > 1 ? "s" : ""}`, 'data-act="tab" data-v="rappels"');
+}
+
+/* Gestes de l'onglet (renvoie true si l'action est traitée). */
+async function recallAct(p, act, el) {
+  const ctx = p.ctx;
+  const r = p.data?.rappels;
+  const id = el.dataset.id;
+  switch (act) {
+    case "rc-open":
+      p.st.rcOpen = p.st.rcOpen === id ? null : id;
+      p.render();
+      return true;
+    case "rc-status": {
+      const before = r.fiches.find((f) => f.numero === id)?.statut || "nouveau";
+      const status = el.dataset.v;
+      await ctx.client.recallStatus([id], status);
+      if (p.st.rcOpen === id) p.st.rcOpen = null;
+      const msg = { pas_chez_nous: "Noté : pas chez vous", je_l_ai: "Noté : suivez « Que faire » puis marquez « Réglé »", regle: "Rappel réglé ✓", nouveau: "Remis à vérifier" }[status];
+      toast(msg, { label: "Annuler", run: () => ctx.client.recallStatus([id], before) });
+      return true;
+    }
+    case "rc-bulk": {
+      const ids = r.fiches.filter((f) => f.statut === "nouveau" && f.bilan).map((f) => f.numero);
+      if (!ids.length) return true;
+      await ctx.client.recallStatus(ids, "pas_chez_nous");
+      toast(`${ids.length} rappel${ids.length > 1 ? "s" : ""} marqué${ids.length > 1 ? "s" : ""} « pas chez nous »`, {
+        label: "Annuler",
+        run: () => ctx.client.recallStatus(ids, "nouveau"),
+      });
+      return true;
+    }
+    case "rc-bilan":
+      p.st.rcBilan = !p.st.rcBilan;
+      p.render();
+      return true;
+    case "rc-done":
+      p.st.rcDone = !p.st.rcDone;
+      p.render();
+      return true;
+    case "rc-check": {
+      p.st.rcChecking = true;
+      p.render();
+      try {
+        const res = await ctx.client.recallCheck();
+        if (!res.ok) toast(`Vérification impossible : ${res.erreur}`);
+        else toast(res.nouvelles ? `${res.nouvelles} nouveau${res.nouvelles > 1 ? "x" : ""} rappel${res.nouvelles > 1 ? "s" : ""} pour vos marques` : "Vérifié : rien de nouveau ✓");
+      } finally {
+        p.st.rcChecking = false;
+        p.render();
+      }
+      return true;
+    }
+    case "rc-brand":
+      CarnetSheet.open(new BrandSheet(ctx, id ? r.marques.find((b) => b.id === id) : null));
+      return true;
+    case "rc-product":
+      CarnetSheet.open(new ProductSheet(ctx, id ? r.produits.find((x) => x.id === id) : null));
+      return true;
+    default:
+      return false;
+  }
+}
+
+/* Lecture d'un code-barres par l'appareil photo de l'app Home Assistant (iPhone, Android).
+   Le panneau parle au « bus externe » de l'app (messages bar_code/scan), comme l'ajout d'un appareil Matter. */
+const barcodeScanner = {
+  available(hass) {
+    return Boolean(hass?.auth?.external?.config?.hasBarCodeScanner);
+  },
+  scan(hass) {
+    const ext = hass.auth.external;
+    return new Promise((resolve) => {
+      const previous = window.externalBus;
+      let done = false;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        window.externalBus = previous;
+        clearTimeout(timer);
+        resolve(value);
+      };
+      window.externalBus = (msg) => {
+        if (msg && msg.type === "command" && ["bar_code/scan_result", "bar_code/aborted"].includes(msg.command)) {
+          ext.fireMessage({ id: msg.id, type: "result", success: true, result: null });
+          if (msg.command === "bar_code/scan_result") {
+            ext.fireMessage({ type: "bar_code/close" });
+            finish(String(msg.payload?.rawValue || ""));
+          } else finish(null);
+          return undefined;
+        }
+        return previous ? previous(msg) : undefined;
+      };
+      const timer = setTimeout(() => finish(null), 180000);
+      ext.fireMessage({
+        type: "bar_code/scan",
+        payload: {
+          title: "Code-barres du produit",
+          description: "Visez le code-barres (EAN) imprimé sur l'emballage.",
+          alternative_option_label: "Saisir à la main",
+        },
+      });
+    });
+  },
+};
+
+class BrandSheet {
+  constructor(ctx, brand) {
+    this.ctx = ctx;
+    this.brand = brand || null;
+    this.isEdit = Boolean(brand);
+    this.s = {
+      name: brand?.name || "",
+      scope: brand?.scope || "tout",
+      terms: (brand?.terms || []).join(", "),
+      category: brand?.category || null,
+    };
+  }
+
+  get r() {
+    return this.ctx.client.data.rappels;
+  }
+
+  title() {
+    return `${icon(this.isEdit ? "mdi:tag-outline" : "mdi:shield-plus-outline", "#90caf9", 24)}${this.isEdit ? esc(this.brand.name) : "Suivre une marque"}`;
+  }
+
+  part(name) {
+    if (name !== "sugg") return "";
+    if (this.isEdit) return "";
+    const q = fold(this.s.name.trim());
+    if (q.length < 1) return `<div class="hint">Tapez le nom : Guigoz, Pampers, Cybex… Toute marque peut être suivie, même absente des suggestions.</div>`;
+    const followed = new Set(this.r.marques.map((b) => fold(b.name)));
+    const list = this.r.catalogue
+      .filter((c) => !followed.has(fold(c.name)) && (fold(c.name).includes(q) || c.terms.some((t) => fold(t).includes(q))))
+      .slice(0, 8);
+    if (!list.length) return `<div class="hint">« ${esc(this.s.name.trim())} » n'est pas dans les suggestions : elle sera suivie telle quelle.</div>`;
+    return `<div class="sugg">${list
+      .map((c) => `<button class="chip ${fold(c.name) === q ? "on" : ""}" data-act="pick-brand" data-v="${esc(c.name)}">${icon((this.r.categories[c.category] || {}).icon || "mdi:tag-outline", fold(c.name) === q ? "#0b1530" : "#90caf9", 17)} ${esc(c.name)}</button>`)
+      .join("")}</div>`;
+  }
+
+  body() {
+    const products = this.isEdit ? this.r.produits.filter((x) => x.brand_id === this.brand.id) : [];
+    const b = this.brand;
+    return `${RECALL_SHEET_CSS}
+      <div class="field"><label>Marque</label>
+        <input type="text" data-f="name" value="${esc(this.s.name)}" placeholder="Nom de la marque" autocomplete="off" autocapitalize="words">
+        <div data-part="sugg">${this.part("sugg")}</div></div>
+      <div class="field"><label>Rappels à surveiller</label>
+        <div class="seg">
+          <button class="${this.s.scope === "tout" ? "on" : ""}" data-act="scope" data-v="tout">Tous ses rappels</button>
+          <button class="${this.s.scope === "bebe" ? "on" : ""}" data-act="scope" data-v="bebe">Rayon bébé seulement</button>
+        </div>
+        <div class="hint">« Rayon bébé » pour une marque qui vend aussi pour les adultes (Alnatura, Weleda…) : ses autres rappels sont ignorés.</div></div>
+      <div class="field"><label>Autres noms (facultatif)</label>
+        <input type="text" data-f="terms" value="${esc(this.s.terms)}" placeholder="ex. Blédine, Blédîner" autocomplete="off">
+        <div class="hint">Gamme ou ancien nom sous lequel la marque peut apparaître dans les fiches, séparés par des virgules.</div></div>
+      ${
+        this.isEdit
+          ? `<div class="field"><label>Produits</label>
+              ${products
+                .map(
+                  (x) => `<button class="list-item" data-act="edit-product" data-id="${esc(x.id)}">${bubble("mdi:barcode", "#90caf9", 36, 19)}
+                  <span class="grow"><div class="t">${esc(x.name)}</div><div class="s">${esc([x.gtin ? `code-barres ${x.gtin}` : "", (x.models || []).join(", "), x.lots?.length ? `${x.lots.length} lot${x.lots.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") || "à compléter")}</div></span><span class="muted">›</span></button>`,
+                )
+                .join("")}
+              <button class="chip" data-act="add-product" style="margin-top:8px">${icon("mdi:plus", "#90caf9", 17)} Ajouter un produit</button>
+              <div class="hint">Facultatif. Avec le code-barres et le lot, l'alerte devient précise (et urgente si votre lot exact est rappelé). Pour le matériel, le nom du modèle suffit (ex. Cloud T).</div></div>
+             <div class="hint">${b.bilan_ok ? `Bilan du ${esc(fmt.date(b.bilan_ok))} : ${b.bilan_n ? `${b.bilan_n} rappel${b.bilan_n > 1 ? "s" : ""}` : "aucun rappel"} (aliments sur un an, matériel depuis 2021).` : "Bilan pas encore fait (RappelConso injoignable) : il sera refait à la prochaine vérification."}${b.added_by ? ` Ajoutée par ${esc(b.added_by)}.` : ""}</div>`
+          : ""
+      }`;
+  }
+
+  footer() {
+    return ui.foot(this.isEdit, this.isEdit ? "Enregistrer" : "Suivre", this.confirmDelete).replace(">Supprimer<", ">Ne plus suivre<");
+  }
+
+  handle(act, el) {
+    const v = el.dataset.v;
+    if (act === "cancel-delete") {
+      this.confirmDelete = false;
+      return true;
+    }
+    if (act === "scope") {
+      this.s.scope = v;
+      return true;
+    }
+    if (act === "pick-brand") {
+      const c = this.r.catalogue.find((x) => x.name === v);
+      if (c) Object.assign(this.s, { name: c.name, scope: c.scope, terms: c.terms.join(", "), category: c.category });
+      return true;
+    }
+    if (act === "add-product" || act === "edit-product") {
+      const product = act === "edit-product" ? this.r.produits.find((x) => x.id === el.dataset.id) : null;
+      this.sheet.close();
+      CarnetSheet.open(new ProductSheet(this.ctx, product, { brand_id: this.brand.id }));
+      return false;
+    }
+    return false;
+  }
+
+  input(field, value) {
+    this.s[field] = value;
+    if (field === "name") {
+      const c = this.r.catalogue.find((x) => fold(x.name) === fold(value.trim()));
+      this.s.category = c ? c.category : this.isEdit ? this.s.category : null;
+      return "sugg";
+    }
+    return false;
+  }
+
+  async save() {
+    const name = this.s.name.trim();
+    if (name.length < 2) throw new Error("nom de la marque manquant");
+    const terms = this.s.terms
+      .split(/[,;]/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 2);
+    const res = await this.ctx.client.saveBrand({ id: this.brand?.id || null, name, scope: this.s.scope, terms, category: this.s.category });
+    const b = res.bilan;
+    if (!b) toast(`${name} : enregistrée`);
+    else if (!b.ok) toast(`${name} suivie · bilan impossible pour l'instant, refait à la prochaine vérification`);
+    else if (!b.trouvees) toast(`${name} suivie · aucun rappel connu ✓`);
+    else toast(`${name} suivie · ${b.trouvees} rappel${b.trouvees > 1 ? "s" : ""} passé${b.trouvees > 1 ? "s" : ""} à trier`);
+    return true;
+  }
+
+  async remove() {
+    if (!this.confirmDelete) {
+      this.confirmDelete = true;
+      this.sheet.render();
+      return false;
+    }
+    await this.ctx.client.deleteBrand(this.brand.id);
+    toast(`${this.brand.name} n'est plus suivie`);
+    return true;
+  }
+}
+
+class ProductSheet {
+  constructor(ctx, product, defaults = {}) {
+    this.ctx = ctx;
+    this.product = product || null;
+    this.isEdit = Boolean(product);
+    const base = product || {};
+    this.s = {
+      name: base.name || "",
+      brand_id: base.brand_id ?? defaults.brand_id ?? null,
+      gtin: base.gtin || "",
+      models: (base.models || []).join(", "),
+      lots: (base.lots || []).map((l) => ({ lot: l.lot || "", date: l.date || "" })),
+      note: base.note || "",
+    };
+    if (!this.s.lots.length) this.s.lots.push({ lot: "", date: "" });
+  }
+
+  get r() {
+    return this.ctx.client.data.rappels;
+  }
+
+  title() {
+    return `${icon("mdi:barcode", "#90caf9", 24)}${this.isEdit ? esc(this.product.name) : "Nouveau produit"}`;
+  }
+
+  part(name) {
+    if (name !== "gtin") return "";
+    const g = this.s.gtin;
+    if (!g) return `<div class="hint">Les chiffres sous le code-barres (souvent 13).</div>`;
+    return gtinValid(g)
+      ? `<div class="hint ok">✓ Code-barres valide</div>`
+      : `<div class="hint warn">Vérifiez les chiffres : ${g.length} chiffre${g.length > 1 ? "s" : ""}, contrôle incorrect ou incomplet.</div>`;
+  }
+
+  body() {
+    const brands = Object.fromEntries(this.r.marques.map((b) => [b.id, b.name]));
+    const canScan = barcodeScanner.available(this.ctx.hass);
+    return `${RECALL_SHEET_CSS}
+      <div class="field"><label>Marque</label>
+        ${this.r.marques.length ? ui.chips("brand_id", brands, this.s.brand_id) : `<div class="hint">Aucune marque suivie : le produit sera retrouvé par son code-barres.</div>`}</div>
+      <div class="field"><label>Nom</label><input type="text" data-f="name" value="${esc(this.s.name)}" placeholder="ex. Optipro 1er âge 800 g" autocomplete="off"></div>
+      <div class="field"><label>Code-barres</label>
+        <div class="gtin-row"><input type="text" inputmode="numeric" data-f="gtin" value="${esc(this.s.gtin)}" placeholder="3 041091 439994" autocomplete="off">
+        ${canScan ? `<button class="chip" data-act="scan">${icon("mdi:barcode-scan", "#90caf9", 18)} Scanner</button>` : ""}</div>
+        <div data-part="gtin">${this.part("gtin")}</div></div>
+      <div class="field"><label>Modèle (matériel, facultatif)</label>
+        <input type="text" data-f="models" value="${esc(this.s.models)}" placeholder="ex. Cloud T, Balios S" autocomplete="off">
+        <div class="hint">Pour un siège auto, une poussette… sans code-barres : le nom exact du modèle, cherché dans les fiches de la marque.</div></div>
+      <div class="field"><label>Lots en votre possession</label>
+        ${this.s.lots
+          .map(
+            (l, i) => `<div class="lot-row">
+              <input type="text" data-f="lot:${i}" value="${esc(l.lot)}" placeholder="Lot (ex. 26245PC)" autocomplete="off" autocapitalize="characters">
+              <input type="date" data-f="date:${i}" value="${esc(l.date)}" aria-label="Date (DDM ou DLC)">
+              <button class="mini" data-act="lot-del" data-v="${i}" aria-label="Retirer">✕</button></div>`,
+          )
+          .join("")}
+        <button class="chip" data-act="lot-add">${icon("mdi:plus", "#90caf9", 17)} Autre lot</button>
+        <div class="hint">Le lot et la date (DDM ou DLC) sont imprimés sur la boîte, souvent près de la date. Avec le code-barres, ils permettent l'alerte urgente si votre lot exact est rappelé. À mettre à jour quand vous ouvrez une nouvelle boîte.</div></div>`;
+  }
+
+  footer() {
+    return ui.foot(this.isEdit, "Enregistrer", this.confirmDelete);
+  }
+
+  async handle(act, el) {
+    const v = el.dataset.v;
+    if (act === "cancel-delete") {
+      this.confirmDelete = false;
+      return true;
+    }
+    if (act === "pick") {
+      this.s.brand_id = this.s.brand_id === v ? null : v;
+      return true;
+    }
+    if (act === "lot-add") {
+      this.s.lots.push({ lot: "", date: "" });
+      return true;
+    }
+    if (act === "lot-del") {
+      this.s.lots.splice(Number(v), 1);
+      if (!this.s.lots.length) this.s.lots.push({ lot: "", date: "" });
+      return true;
+    }
+    if (act === "scan") {
+      const code = await barcodeScanner.scan(this.ctx.hass);
+      if (code) {
+        this.s.gtin = code.replace(/\D/g, "");
+        toast(`Code-barres lu : ${this.s.gtin}`);
+      }
+      return true;
+    }
+    return false;
+  }
+
+  input(field, value) {
+    if (field.startsWith("lot:")) {
+      this.s.lots[Number(field.slice(4))].lot = value;
+      return false;
+    }
+    if (field.startsWith("date:")) {
+      this.s.lots[Number(field.slice(5))].date = value;
+      return false;
+    }
+    if (field === "gtin") {
+      this.s.gtin = String(value).replace(/\D/g, "");
+      return "gtin";
+    }
+    this.s[field] = value;
+    return false;
+  }
+
+  async save() {
+    const name = this.s.name.trim();
+    if (name.length < 2) throw new Error("nom du produit manquant");
+    if (this.s.gtin && !/^\d{8,14}$/.test(this.s.gtin)) throw new Error("code-barres : 8 à 14 chiffres");
+    const models = this.s.models
+      .split(/[,;]/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 2);
+    const res = await this.ctx.client.saveProduct({
+      id: this.product?.id || null,
+      name,
+      brand_id: this.s.brand_id || null,
+      gtin: this.s.gtin || null,
+      models,
+      lots: this.s.lots.filter((l) => l.lot.trim() || l.date).map((l) => ({ lot: l.lot.trim() || null, date: l.date || null })),
+    });
+    const b = res.bilan;
+    if (b && b.ok && b.trouvees) toast(`${name} : ${b.trouvees} rappel${b.trouvees > 1 ? "s" : ""} connu${b.trouvees > 1 ? "s" : ""} pour ce code-barres, à vérifier`);
+    else if (b && !b.ok) toast(`${name} enregistré · recherche du code-barres refaite à la prochaine vérification`);
+    else toast(`${name} enregistré`);
+    return true;
+  }
+
+  async remove() {
+    if (!this.confirmDelete) {
+      this.confirmDelete = true;
+      this.sheet.render();
+      return false;
+    }
+    await this.ctx.client.deleteProduct(this.product.id);
+    toast(`${this.product.name} retiré`);
+    return true;
+  }
+}
+
 /* ===== panel.js ===== */
 /* Panneau latéral « bébé » et carte Lovelace. */
 
@@ -3184,6 +3961,9 @@ const TABS = [
   ["sante", "mdi:chart-bell-curve-cumulative", "Santé"],
   ["journal", "mdi:notebook-outline", "Journal"],
 ];
+/* Onglets hors de la barre (ouverts depuis une tuile, un bandeau ou une notification) */
+const EXTRA_TABS = [["rappels", "mdi:shield-check-outline", "Rappels"]];
+const ALL_TABS = [...TABS, ...EXTRA_TABS];
 
 function navigate(path) {
   history.pushState(null, "", path);
@@ -3390,8 +4170,13 @@ class CarnetBebePanel extends HTMLElement {
       other: null,
       newBottle: false,
       allPending: false,
+      rcOpen: null,
+      rcDone: false,
+      rcBilan: false,
+      rcChecking: false,
     };
-    if (!TABS.some(([k]) => k === this.st.tab)) this.st.tab = "accueil";
+    if (!ALL_TABS.some(([k]) => k === this.st.tab)) this.st.tab = "accueil";
+    this._onLocation = () => this._tabFromUrl(true);
     this.older = [];
     this.noMore = false;
     this.healthExtra = null;
@@ -3432,9 +4217,20 @@ class CarnetBebePanel extends HTMLElement {
     if (this.client && !this._off) this._listen();
     clearInterval(this._tick);
     this._tick = setInterval(() => this._softRender(), 30000);
+    window.addEventListener("location-changed", this._onLocation);
+    this._tabFromUrl(true);
+  }
+
+  /* ?tab=rappels (notification) : ouvre l'onglet demandé, même si le panneau était déjà chargé. */
+  _tabFromUrl(render = false) {
+    const tab = new URLSearchParams(location.search).get("tab");
+    if (!tab || !ALL_TABS.some(([k]) => k === tab) || tab === this.st.tab) return;
+    this.st.tab = tab;
+    if (render && this.data) this.render();
   }
 
   disconnectedCallback() {
+    window.removeEventListener("location-changed", this._onLocation);
     clearInterval(this._tick);
     if (this._off) {
       this._off();
@@ -3443,9 +4239,8 @@ class CarnetBebePanel extends HTMLElement {
   }
 
   async _init() {
-    const params = new URLSearchParams(location.search);
-    if (params.get("tab") && TABS.some(([k]) => k === params.get("tab"))) this.st.tab = params.get("tab");
-    this.shadowRoot.innerHTML = `<style>${PANEL_CSS}</style><div class="page-bg"></div>
+    this._tabFromUrl();
+    this.shadowRoot.innerHTML = `<style>${PANEL_CSS}${RECALL_CSS}</style><div class="page-bg"></div>
       <main><div class="hero-slot"></div><div class="view"><div class="empty">Chargement…</div></div></main>
       <nav class="dock"><div class="in">
         <button data-act="home" aria-label="Retour au dashboard">${icon("mdi:home", "currentColor", 26)}</button>
@@ -3455,6 +4250,8 @@ class CarnetBebePanel extends HTMLElement {
     this.$hero = this.shadowRoot.querySelector(".hero-slot");
     this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
     this.shadowRoot.addEventListener("input", (ev) => this._input(ev));
+    // photo de rappel introuvable : on la retire, l'icône dessous reste visible
+    this.shadowRoot.addEventListener("error", (ev) => ev.target?.matches?.("img[data-rc-pic]") && ev.target.remove(), true);
     this.shadowRoot.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" && ev.target.dataset?.f === "other-ml") {
         this.shadowRoot.querySelector('[data-act="drink-val"]')?.click();
@@ -3505,7 +4302,7 @@ class CarnetBebePanel extends HTMLElement {
 
   hero() {
     const d = this.data;
-    const tab = TABS.find(([k]) => k === this.st.tab);
+    const tab = ALL_TABS.find(([k]) => k === this.st.tab);
     const date = new Date().toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
     const name =
       this.babies.length > 1
@@ -3530,7 +4327,7 @@ class CarnetBebePanel extends HTMLElement {
     if (this.st.foodFilter === null) this.st.foodFilter = d.summary.counts.tested ? "tested" : "all";
     this.shadowRoot.querySelectorAll('nav.dock [data-act="tab"]').forEach((b) => b.classList.toggle("on", b.dataset.v === tab));
     if (tab === "sante" && !this.healthExtra) this._loadHealth();
-    const view = { accueil: viewToday, biberons: viewBottles, aliments: viewFoods, sante: viewHealth, journal: viewJournal }[tab];
+    const view = { accueil: viewToday, biberons: viewBottles, aliments: viewFoods, sante: viewHealth, journal: viewJournal, rappels: viewRecalls }[tab];
     this.$hero.innerHTML = this.hero();
     this.$main.innerHTML = view(this);
     if (focus) {
@@ -3617,10 +4414,12 @@ class CarnetBebePanel extends HTMLElement {
     const ctx = this.ctx;
     try {
       if (await bottleAct(this, act, el)) return;
+      if (await recallAct(this, act, el)) return;
       switch (act) {
         case "tab":
           this.st.tab = v;
-          store("tab", v);
+          // les onglets hors de la barre (Rappels) ne deviennent pas l'onglet d'arrivée
+          if (TABS.some(([k]) => k === v)) store("tab", v);
           if (el.dataset.type !== undefined) this.st.journalType = el.dataset.type;
           this.render();
           window.scrollTo?.(0, 0);

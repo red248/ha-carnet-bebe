@@ -29,6 +29,7 @@ from .machine import MachineWatcher
 from .reminders import Reminders
 from .services import async_setup_services
 from .store import CarnetStore
+from .veille import Veille
 from .websocket import async_setup_websocket
 
 _LOGGER = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ class CarnetRuntime:
     coordinator: CarnetCoordinator
     reminders: Reminders | None = None
     machine: MachineWatcher | None = None
+    veille: Veille | None = None
     unsubs: list = field(default_factory=list)
 
 
@@ -102,6 +104,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: CarnetConfigEntry) -> bo
     runtime.reminders.async_start()
     runtime.machine = MachineWatcher(hass, entry, store)
     runtime.machine.async_start()
+    runtime.veille = Veille(hass, entry, store)
+    runtime.veille.async_start()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     hass.data[DOMAIN]["babies"][entry.entry_id] = entry.title
@@ -120,6 +124,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: CarnetConfigEntry) -> b
         runtime.reminders.async_stop()
     if runtime.machine:
         runtime.machine.async_stop()
+    if runtime.veille:
+        runtime.veille.async_stop()
     while runtime.unsubs:
         runtime.unsubs.pop()()
     await runtime.store.async_flush()

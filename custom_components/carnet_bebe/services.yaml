@@ -310,3 +310,6 @@ convertir_biberons:
           min: 0.5
           max: 2
           step: 0.01
+verifier_rappels:
+  fields:
+    config_entry_id: *id001

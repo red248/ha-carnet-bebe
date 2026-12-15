@@ -13,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfMass, UnitOfTime, UnitOfVolume
+from homeassistant.const import EntityCategory, UnitOfMass, UnitOfTime, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -194,6 +194,30 @@ SENSORS: tuple[CarnetSensorDescription, ...] = (
         },
     ),
     CarnetSensorDescription(
+        key="rappels_a_verifier",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda s, c: s["rappels"]["a_verifier"] + s["rappels"]["en_cours"],
+        attrs_fn=lambda s, c: {
+            "a_verifier": s["rappels"]["a_verifier"],
+            "en_cours": s["rappels"]["en_cours"],
+            "urgent": s["rappels"]["urgent"],
+            "bilan_a_trier": s["rappels"]["bilan_a_trier"],
+            "fiches": s["rappels"]["fiches"],
+        },
+    ),
+    CarnetSensorDescription(
+        key="veille_rappels",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s, c: _ts(s["rappels"]["derniere_verification"]),
+        attrs_fn=lambda s, c: {
+            "marques_suivies": s["rappels"]["marques"],
+            "produits_suivis": s["rappels"]["produits"],
+            "derniere_erreur": s["rappels"]["derniere_erreur"],
+            "erreur_le": s["rappels"]["erreur_le"],
+        },
+    ),
+    CarnetSensorDescription(
         key="age",
         value_fn=_age_state,
         attrs_fn=lambda s, c: {
@@ -220,7 +244,7 @@ class CarnetSensor(CarnetEntity, SensorEntity):
 
     entity_description: CarnetSensorDescription
     # L'historique est recalculé depuis le carnet : inutile de le copier dans la base de HA.
-    _unrecorded_attributes = frozenset({"historique_7j"})
+    _unrecorded_attributes = frozenset({"historique_7j", "fiches"})
 
     def __init__(self, coordinator, description: CarnetSensorDescription) -> None:
         """Initialise."""
