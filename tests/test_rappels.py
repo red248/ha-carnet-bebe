@@ -228,3 +228,33 @@ def test_bilan_window_and_texts() -> None:
     # guillemets et parenthèses retirés : la requête reste une simple recherche
     injected = rc.where_terms(['x"); drop'])
     assert '");' not in injected and injected.startswith('search(marque_produit, "x')
+
+
+def test_real_guigoz_lots() -> None:
+    """Cas réels (photos d'Émilien) : lot imprimé avec « L », date au mois près, lots listés d'une fiche."""
+    can = rc.parse_identifications(
+        [
+            "8445290000842$5141080621 / 5185080625 / 5288080621 / 5334080621 / 5342080662"
+            "$date de durabilité minimale$2027-05-31$2027-12-31"
+        ]
+    )[0]
+    assert rc.lot_status(can, [{"lot": "6065080623", "date": "2028-03-31"}]) == rc.LOT_OTHER
+    assert rc.lot_status(can, [{"lot": "5288080621"}]) == rc.LOT_MATCH
+    liquid = rc.parse_identifications(
+        ["8445291179585$53180295m$date de durabilité minimale$2026-11-30$"]
+    )[0]
+    assert rc.lot_status(liquid, [{"lot": "L53180295M"}]) == rc.LOT_MATCH
+    assert rc.lot_status(liquid, [{"lot": "LOT 53180295M"}]) == rc.LOT_MATCH
+    assert rc.lot_status(liquid, [{"lot": "L60870295M"}]) == rc.LOT_OTHER
+    # « tous les lots » avec une DDM au mois : la date du 1er ou du dernier jour du mois suffit
+    month = rc.parse_identifications(
+        ["123$tous les lots avec cette ddm$date de durabilité minimale$2028-03-31$"]
+    )[0]
+    assert rc.lot_status(month, [{"date": "2028-03-01"}]) == rc.LOT_MATCH
+    assert rc.lot_status(month, [{"date": "2028-03-31"}]) == rc.LOT_MATCH
+    assert rc.lot_status(month, [{"date": "2028-04-30"}]) == rc.LOT_OTHER
+    exact = rc.parse_identifications(["123$$date limite de consommation$2026-12-20$"])[0]
+    assert rc.lot_status(exact, [{"date": "2026-12-19"}]) == rc.LOT_OTHER
+    assert (
+        rc.lot_status(exact, [{"date": "2026-12-01"}]) == rc.LOT_OTHER
+    )  # date exacte : pas au mois près

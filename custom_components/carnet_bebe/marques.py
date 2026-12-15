@@ -79,6 +79,7 @@ BRANDS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
     ("Biolane", "soins", A, ()),
     ("Weleda", "soins", B, ()),
     ("Le Petit Marseillais", "soins", B, ()),
+    ("Le Petit Olivier", "soins", B, ()),
     ("Klorane", "soins", B, ("klorane bebe",)),
     ("Avène", "soins", B, ("pediatril",)),
     ("Uriage", "soins", B, ("uriage bebe",)),

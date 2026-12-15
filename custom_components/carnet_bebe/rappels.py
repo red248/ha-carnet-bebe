@@ -6,7 +6,7 @@ Fonctions pures, sans réseau (testées seules). Les fiches viennent du jeu de d
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import re
 from typing import Any
 import unicodedata
@@ -322,17 +322,36 @@ def brand_hits(rec: dict, brand: dict) -> bool:
     return False
 
 
+def _lot_forms(value: str) -> set[str]:
+    """Écritures d'un lot : telle quelle, et sans le « L » ou « LOT » imprimé devant (« L60870295M » = « 60870295M »)."""
+    forms = {value}
+    stripped = re.sub(r"^(?:lot|l)(?=\d)", "", value)
+    if len(stripped) >= 3:
+        forms.add(stripped)
+    return forms
+
+
 def _lot_candidates(field: str) -> set[str]:
     tokens = [
         re.sub(r"[^a-z0-9]", "", t) for t in re.findall(r"[a-z0-9]+(?:[-/.][a-z0-9]+)*", field)
     ]
     tokens = [t for t in tokens if t]
     # « 26 341 » = « 26341 »
-    return set(tokens) | {tokens[i] + tokens[i + 1] for i in range(len(tokens) - 1)}
+    joined = set(tokens) | {tokens[i] + tokens[i + 1] for i in range(len(tokens) - 1)}
+    return {form for token in joined for form in _lot_forms(token)}
 
 
 def _user_dates(lots: list[dict]) -> list[date]:
     return [d for d in (parse_date(lot.get("date")) for lot in lots) if d]
+
+
+def _month_end(d: date) -> bool:
+    return (d + timedelta(days=1)).month != d.month
+
+
+def _same_month(mine: date, listed: date) -> bool:
+    """Même mois, quand la fiche donne la date au mois près (dernier jour du mois, ex. boîte « 03.2028 »)."""
+    return (mine.year, mine.month) == (listed.year, listed.month) and _month_end(listed)
 
 
 def _date_status(ident: dict, lots: list[dict]) -> str:
@@ -342,6 +361,8 @@ def _date_status(ident: dict, lots: list[dict]) -> str:
         return LOT_UNKNOWN
     for d in mine:
         if d == start or (end is not None and start <= d <= end):
+            return LOT_MATCH
+        if _same_month(d, start) or (end is not None and _same_month(d, end)):
             return LOT_MATCH
     return LOT_OTHER
 
@@ -363,7 +384,7 @@ def lot_status(ident: dict, lots: list[dict]) -> str:
     if not mine:
         return LOT_UNKNOWN
     candidates = _lot_candidates(field)
-    if any(m in candidates for m in mine):
+    if any(_lot_forms(m) & candidates for m in mine):
         return LOT_MATCH
     if UNSURE_LOTS.search(field):
         # plages, numéros de série « commençant par »… : impossible de trancher

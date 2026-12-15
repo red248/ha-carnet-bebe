@@ -733,7 +733,7 @@ class ProductSheet {
           )
           .join("")}
         <button class="chip" data-act="lot-add">${icon("mdi:plus", "#90caf9", 17)} Autre lot</button>
-        <div class="hint">Le lot et la date (DDM ou DLC) sont imprimés sur la boîte, souvent près de la date. Avec le code-barres, ils permettent l'alerte urgente si votre lot exact est rappelé. À mettre à jour quand vous ouvrez une nouvelle boîte.</div></div>`;
+        <div class="hint">Le lot et la date (DDM ou DLC) sont imprimés sur la boîte, souvent au fond ou sur le dessus (ex. « 03.2028 » puis « 6065080623 23:44 » : le lot est le long numéro, pas l'heure). Une date au mois près : prenez le dernier jour du mois. Avec le code-barres, ils permettent l'alerte urgente si votre lot exact est rappelé. À mettre à jour quand vous ouvrez une nouvelle boîte.</div></div>`;
   }
 
   footer() {

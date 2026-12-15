@@ -466,3 +466,50 @@ async def test_product_info_from_scan(
 
     res = await _ws(client, "rappels/produit_info", entry_id, gtin="12ab")
     assert not res["success"]
+
+
+async def test_sorted_recall_reopens_only_for_our_lot(
+    hass: HomeAssistant, setup_entry, server, sent, hass_ws_client
+) -> None:
+    """Fiche « pas chez nous » : un code-barres noté ne la rouvre pas, le lot concerné oui."""
+    records = make_records()
+    server.records = [records["milk"]]
+    client = await hass_ws_client(hass)
+    entry_id = setup_entry.entry_id
+    res = await _ws(client, "rappels/marque", entry_id, marque={"name": "Guigoz"})
+    brand_id = res["result"]["marque"]["id"]
+    store = setup_entry.runtime_data.store
+    assert "2026-12-0100" in store.rappels["fiches"]
+    await _ws(client, "rappels/statut", entry_id, fiches=["2026-12-0100"], statut="pas_chez_nous")
+    res = await _ws(
+        client,
+        "rappels/produit",
+        entry_id,
+        produit={
+            "name": "Optipro",
+            "brand_id": brand_id,
+            "gtin": "7613287000001",
+            "lots": [{"lot": "99999"}],
+        },
+    )
+    fiche = store.rappels["fiches"]["2026-12-0100"]
+    assert fiche["match"]["niveau"] == rc.LEVEL_REF and fiche["statut"] == rc.ST_NOT_OURS
+    product_id = res["result"]["produit"]["id"]
+    await _ws(
+        client,
+        "rappels/produit",
+        entry_id,
+        produit={
+            "id": product_id,
+            "name": "Optipro",
+            "brand_id": brand_id,
+            "gtin": "7613287000001",
+            "lots": [{"lot": "L26245PC"}],
+        },
+    )
+    fiche = store.rappels["fiches"]["2026-12-0100"]
+    assert (
+        fiche["match"]["niveau"] == rc.LEVEL_LOT
+        and fiche["statut"] == rc.ST_NEW
+        and fiche["rouverte"]
+    )

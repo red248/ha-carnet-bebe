@@ -335,9 +335,11 @@ class Veille:
                 continue
             before = known["match"].get("niveau")
             known.update(rec=rc.trim_record(rec), match=match, maj=stamp)
-            if LEVEL_RANK.get(match["niveau"], 0) > LEVEL_RANK.get(before, 0) and known[
-                "statut"
-            ] in (rc.ST_NEW, rc.ST_NOT_OURS):
+            if (
+                match["niveau"] == rc.LEVEL_LOT
+                and before != rc.LEVEL_LOT
+                and known["statut"] in (rc.ST_NEW, rc.ST_NOT_OURS)
+            ):
                 # mise à jour de la fiche qui vise maintenant de plus près la famille
                 known["statut"] = rc.ST_NEW
                 if not bilan:
@@ -386,7 +388,8 @@ class Veille:
             before = fiche["match"].get("niveau")
             fiche["match"] = match
             if (
-                LEVEL_RANK.get(match["niveau"], 0) > LEVEL_RANK.get(before, 0)
+                match["niveau"] == rc.LEVEL_LOT
+                and before != rc.LEVEL_LOT
                 and fiche["statut"] == rc.ST_NOT_OURS
             ):
                 fiche["statut"] = rc.ST_NEW
