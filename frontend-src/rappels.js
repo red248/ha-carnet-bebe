@@ -43,6 +43,11 @@ const RECALL_CSS = `
   .rc-banner { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; }
   .rc-empty-ok { display: flex; align-items: center; gap: 12px; padding: 6px 2px; }
   .rc-sources { font-size: 12px; color: var(--cb-muted); line-height: 1.5; }
+  .photo-btn { position: relative; overflow: hidden; cursor: pointer; }
+  .photo-native { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0;
+    opacity: 0.011; font-size: 16px; cursor: pointer; z-index: 1; }
+  .rc-scan-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 12px; }
+  .rc-scan-row .btn { width: 100%; }
   .rc-sources a { color: #90caf9; }
 `;
 
@@ -55,6 +60,15 @@ const RECALL_SHEET_CSS = `<style>
   .gtin-row input { flex: 1; font-variant-numeric: tabular-nums; letter-spacing: .5px; }
   .gtin-row .chip { flex: none; min-height: 46px; }
   .ok { color: #81c784; } .warn { color: #ffca28; }
+  .photo-btn { position: relative; overflow: hidden; cursor: pointer; }
+  .photo-native { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0;
+    opacity: 0.011; font-size: 16px; cursor: pointer; z-index: 1; }
+  .scan-card { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 16px; margin-bottom: 14px;
+    background: rgba(8,14,30,.45); border: 1px solid rgba(255,255,255,.12); }
+  .scan-card img { width: 56px; height: 56px; border-radius: 12px; object-fit: cover; background: #fff; flex: none; }
+  .scan-card .t { font-weight: 700; }
+  .known { margin-bottom: 14px; }
+  .known a { color: #90caf9; }
 </style>`;
 
 function safeUrl(url) {
@@ -245,7 +259,10 @@ function viewRecalls(p) {
     ? `<div class="card">${head("mdi:shield-search", "#90caf9", "Veille des rappels")}
         <div class="rc-text" style="margin-top:0">Notez les marques que vous utilisez pour bébé (lait, petits pots, couches, soins, siège auto, poussette…).
         Le carnet vérifie les rappels officiels plusieurs fois par jour et vous prévient si l'une d'elles est concernée.</div>
-        <button class="btn primary block" style="margin-top:14px" data-act="rc-brand">${icon("mdi:plus", "#fff", 20)} Ajouter une marque</button>
+        <div class="rc-scan-row">
+          <button class="btn primary" data-act="rc-brand">${icon("mdi:plus", "#fff", 20)} Ajouter une marque</button>
+          ${photoButton("scan-product", "Produit", "btn")}
+        </div>
       </div>`
     : `<div class="card"><div class="rc-status">
         ${bubble(open.length ? "mdi:shield-alert" : "mdi:shield-check", shieldColor, 48, 26)}
@@ -255,6 +272,7 @@ function viewRecalls(p) {
       </div>
       ${failing ? `<div class="alert red" style="margin-top:12px">${esc(etat.last_error)} (${esc(recallAgo(etat.last_error_at))}). Nouvel essai automatique dans 2 h.</div>` : ""}
       ${r.notifications ? "" : `<div class="hint small muted" style="margin-top:10px">Pas encore d'alerte sur les téléphones : un administrateur peut les choisir dans les options de l'intégration « Carnet de bébé ».</div>`}
+      <div class="rc-scan-row">${photoButton("scan-product", "Scanner un produit", "btn")}</div>
     </div>`;
 
   const openHtml = open.length
@@ -295,7 +313,7 @@ function viewRecalls(p) {
     )
     .join("");
   const brandsHtml = brands.length || orphans.length
-    ? `<div class="card">${head("mdi:tag-multiple-outline", "#90caf9", "Vos marques", `<button class="pill" data-act="rc-brand">+ Marque</button>`)}
+    ? `<div class="card">${head("mdi:tag-multiple-outline", "#90caf9", "Vos marques", `${photoButton("scan-product", "Produit", "pill")} <button class="pill" data-act="rc-brand">+ Marque</button>`)}
         ${brandRows}${orphanRows}
         <div class="small muted" style="margin-top:10px">Un produit avec son code-barres et son lot permet l'alerte urgente (qui sonne même en silencieux) si ce lot précis est rappelé.</div>
       </div>`
@@ -360,7 +378,7 @@ function recallTile(p, tile) {
     const urgent = open.some((f) => f.match.urgent);
     return tile("mdi:shield-alert", urgent ? "#ff6e6e" : "#ffca28", "Rappels", `${open.length} à vérifier`, esc(recallBrand(r, sortRecalls(open)[0])), 'data-act="tab" data-v="rappels"');
   }
-  return tile("mdi:shield-check", "#81c784", "Rappels", "Rien à signaler", `${r.marques.length} marque${r.marques.length > 1 ? "s" : ""} suivie${r.marques.length > 1 ? "s" : ""}`, 'data-act="tab" data-v="rappels"');
+  return tile("mdi:shield-check", "#81c784", "Rappels", "Aucun", `${r.marques.length} marque${r.marques.length > 1 ? "s" : ""} suivie${r.marques.length > 1 ? "s" : ""}`, 'data-act="tab" data-v="rappels"');
 }
 
 /* Gestes de l'onglet (renvoie true si l'action est traitée). */
@@ -424,47 +442,18 @@ async function recallAct(p, act, el) {
   }
 }
 
-/* Lecture d'un code-barres par l'appareil photo de l'app Home Assistant (iPhone, Android).
-   Le panneau parle au « bus externe » de l'app (messages bar_code/scan), comme l'ajout d'un appareil Matter. */
-const barcodeScanner = {
-  available(hass) {
-    return Boolean(hass?.auth?.external?.config?.hasBarCodeScanner);
-  },
-  scan(hass) {
-    const ext = hass.auth.external;
-    return new Promise((resolve) => {
-      const previous = window.externalBus;
-      let done = false;
-      const finish = (value) => {
-        if (done) return;
-        done = true;
-        window.externalBus = previous;
-        clearTimeout(timer);
-        resolve(value);
-      };
-      window.externalBus = (msg) => {
-        if (msg && msg.type === "command" && ["bar_code/scan_result", "bar_code/aborted"].includes(msg.command)) {
-          ext.fireMessage({ id: msg.id, type: "result", success: true, result: null });
-          if (msg.command === "bar_code/scan_result") {
-            ext.fireMessage({ type: "bar_code/close" });
-            finish(String(msg.payload?.rawValue || ""));
-          } else finish(null);
-          return undefined;
-        }
-        return previous ? previous(msg) : undefined;
-      };
-      const timer = setTimeout(() => finish(null), 180000);
-      ext.fireMessage({
-        type: "bar_code/scan",
-        payload: {
-          title: "Code-barres du produit",
-          description: "Visez le code-barres (EAN) imprimé sur l'emballage.",
-          alternative_option_label: "Saisir à la main",
-        },
-      });
-    });
-  },
-};
+/* Photo du code-barres : un vrai champ fichier transparent posé sur le bouton (iOS n'ouvre pas l'appareil photo
+   par programme), décodé ensuite dans la page (barcode.js). Le scanner natif de l'app n'est pas utilisé : il renvoie
+   son résultat à la dernière vue web ouverte de l'app, pas forcément à celle du carnet. */
+function photoButton(field, label, cls = "chip") {
+  return `<span class="${cls} photo-btn">${icon("mdi:barcode-scan", "#90caf9", 18)} ${esc(label)}<input type="file" accept="image/*" capture="environment" data-f="${field}" class="photo-native" aria-label="${esc(label)}"></span>`;
+}
+
+function openProductFromPhoto(ctx, file) {
+  const form = new ProductSheet(ctx, null);
+  CarnetSheet.open(form);
+  form.scanPhoto(file);
+}
 
 class BrandSheet {
   constructor(ctx, brand) {
@@ -612,7 +601,10 @@ class ProductSheet {
       gtin: base.gtin || "",
       models: (base.models || []).join(", "),
       lots: (base.lots || []).map((l) => ({ lot: l.lot || "", date: l.date || "" })),
-      note: base.note || "",
+      scan: null, // lecture | illisible | recherche | trouve | inconnu | hors_ligne
+      info: null,
+      newBrand: null,
+      followNew: true,
     };
     if (!this.s.lots.length) this.s.lots.push({ lot: "", date: "" });
   }
@@ -625,10 +617,86 @@ class ProductSheet {
     return `${icon("mdi:barcode", "#90caf9", 24)}${this.isEdit ? esc(this.product.name) : "Nouveau produit"}`;
   }
 
+  rerender() {
+    if (this.sheet) this.sheet.render();
+  }
+
+  /* Photo prise → code-barres → nom, marque et rappels connus. */
+  async scanPhoto(file) {
+    if (!file) return;
+    this.s.scan = "lecture";
+    this.rerender();
+    let code = null;
+    try {
+      code = await decodeBarcodeFile(file);
+    } catch (err) {
+      console.error("carnet-bebe: photo illisible", err);
+    }
+    if (!code) {
+      this.s.scan = "illisible";
+      this.rerender();
+      return;
+    }
+    this.s.gtin = code;
+    this.s.scan = "recherche";
+    this.rerender();
+    try {
+      const info = await this.ctx.client.productInfo(code);
+      this.s.info = info;
+      if (info.found) {
+        if (!this.s.name.trim()) this.s.name = [info.name, info.quantity].filter(Boolean).join(" ").slice(0, 60);
+      }
+      if (info.brand_id && !this.s.brand_id) this.s.brand_id = info.brand_id;
+      this.s.newBrand = !this.s.brand_id && info.brand_suggestion ? info.brand_suggestion : null;
+      this.s.scan = info.found ? "trouve" : "inconnu";
+    } catch (err) {
+      console.error("carnet-bebe: recherche du produit", err);
+      this.s.scan = "hors_ligne";
+    }
+    this.rerender();
+  }
+
+  scanBlock() {
+    const st = this.s.scan;
+    const info = this.s.info;
+    if (!st) return "";
+    if (st === "lecture") return `<div class="scan-card">${icon("mdi:timer-sand", "#90caf9", 24)}<span class="grow">Lecture du code-barres…</span></div>`;
+    if (st === "illisible") {
+      return `<div class="alert" style="margin-bottom:14px">Code-barres illisible sur la photo. Reprenez-la <b>de plus près</b>, bien nette, le code à plat et entier dans l'image, ou tapez les chiffres.</div>`;
+    }
+    if (st === "recherche") return `<div class="scan-card">${icon("mdi:magnify", "#90caf9", 24)}<span class="grow">Code lu : <b>${esc(this.s.gtin)}</b> · recherche du produit…</span></div>`;
+    const img = info?.image && /^https:\/\/images\.open[a-z]+facts\.org\//.test(info.image) ? info.image : null;
+    let card = "";
+    if (st === "trouve") {
+      card = `<div class="scan-card">${img ? `<img src="${esc(img)}" alt="" referrerpolicy="no-referrer">` : icon("mdi:package-variant", "#90caf9", 28)}
+        <span class="grow"><div class="t">${esc(info.name)}</div><div class="s">${esc([(info.brands || []).join(", "), info.quantity].filter(Boolean).join(" · "))}</div>
+        <div class="s">Code ${esc(this.s.gtin)} · ${esc(info.source)}</div></span></div>`;
+    } else if (st === "inconnu") {
+      card = `<div class="scan-card">${icon("mdi:check", "#81c784", 24)}<span class="grow">Code lu : <b>${esc(this.s.gtin)}</b>. Produit inconnu des bases ouvertes : donnez-lui un nom.</span></div>`;
+    } else if (st === "hors_ligne") {
+      card = `<div class="scan-card">${icon("mdi:check", "#81c784", 24)}<span class="grow">Code lu : <b>${esc(this.s.gtin)}</b>. Recherche du nom impossible pour l'instant : donnez-lui un nom.</span></div>`;
+    }
+    let known = "";
+    if (info && Array.isArray(info.rappels)) {
+      if (info.rappels.length) {
+        known = `<div class="alert red known"><b>${info.rappels.length} rappel${info.rappels.length > 1 ? "s" : ""} connu${info.rappels.length > 1 ? "s" : ""} pour ce code-barres</b> : ${info.rappels
+          .map((x) => {
+            const link = safeUrl(x.lien);
+            const label = `${esc(capFirst(x.libelle))} (${esc(fmt.date(x.date))})`;
+            return link ? `<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
+          })
+          .join(", ")}. Vérifiez le lot et la date sur la fiche officielle ; ils apparaîtront dans l'onglet Rappels une fois le produit enregistré.</div>`;
+      } else if (!info.rappels_erreur) {
+        known = `<div class="alert green known">Aucun rappel connu pour ce code-barres ✓</div>`;
+      }
+    }
+    return card + known;
+  }
+
   part(name) {
     if (name !== "gtin") return "";
     const g = this.s.gtin;
-    if (!g) return `<div class="hint">Les chiffres sous le code-barres (souvent 13).</div>`;
+    if (!g) return `<div class="hint">Photographiez le code-barres, ou tapez les chiffres écrits dessous (souvent 13).</div>`;
     return gtinValid(g)
       ? `<div class="hint ok">✓ Code-barres valide</div>`
       : `<div class="hint warn">Vérifiez les chiffres : ${g.length} chiffre${g.length > 1 ? "s" : ""}, contrôle incorrect ou incomplet.</div>`;
@@ -636,15 +704,22 @@ class ProductSheet {
 
   body() {
     const brands = Object.fromEntries(this.r.marques.map((b) => [b.id, b.name]));
-    const canScan = barcodeScanner.available(this.ctx.hass);
     return `${RECALL_SHEET_CSS}
-      <div class="field"><label>Marque</label>
-        ${this.r.marques.length ? ui.chips("brand_id", brands, this.s.brand_id) : `<div class="hint">Aucune marque suivie : le produit sera retrouvé par son code-barres.</div>`}</div>
-      <div class="field"><label>Nom</label><input type="text" data-f="name" value="${esc(this.s.name)}" placeholder="ex. Optipro 1er âge 800 g" autocomplete="off"></div>
+      ${this.scanBlock()}
       <div class="field"><label>Code-barres</label>
         <div class="gtin-row"><input type="text" inputmode="numeric" data-f="gtin" value="${esc(this.s.gtin)}" placeholder="3 041091 439994" autocomplete="off">
-        ${canScan ? `<button class="chip" data-act="scan">${icon("mdi:barcode-scan", "#90caf9", 18)} Scanner</button>` : ""}</div>
+        ${photoButton("photo", "Photo")}</div>
         <div data-part="gtin">${this.part("gtin")}</div></div>
+      <div class="field"><label>Nom</label><input type="text" data-f="name" value="${esc(this.s.name)}" placeholder="ex. Optipro 1er âge 800 g" autocomplete="off"></div>
+      <div class="field"><label>Marque</label>
+        ${this.r.marques.length ? ui.chips("brand_id", brands, this.s.brand_id) : ""}
+        ${
+          this.s.newBrand && !this.s.brand_id
+            ? `<label class="switch" style="margin-top:8px"><input type="checkbox" data-f="followNew" ${this.s.followNew ? "checked" : ""}> Suivre aussi la marque « ${esc(this.s.newBrand)} »</label>`
+            : !this.r.marques.length
+              ? `<div class="hint">Aucune marque suivie : le produit sera retrouvé par son code-barres.</div>`
+              : ""
+        }</div>
       <div class="field"><label>Modèle (matériel, facultatif)</label>
         <input type="text" data-f="models" value="${esc(this.s.models)}" placeholder="ex. Cloud T, Balios S" autocomplete="off">
         <div class="hint">Pour un siège auto, une poussette… sans code-barres : le nom exact du modèle, cherché dans les fiches de la marque.</div></div>
@@ -684,18 +759,22 @@ class ProductSheet {
       if (!this.s.lots.length) this.s.lots.push({ lot: "", date: "" });
       return true;
     }
-    if (act === "scan") {
-      const code = await barcodeScanner.scan(this.ctx.hass);
-      if (code) {
-        this.s.gtin = code.replace(/\D/g, "");
-        toast(`Code-barres lu : ${this.s.gtin}`);
-      }
-      return true;
-    }
     return false;
   }
 
-  input(field, value) {
+  input(field, value, el, committed) {
+    if (field === "photo") {
+      // champ fichier : seulement à la validation (« change »), puis vidé pour pouvoir reprendre la même photo
+      if (!committed) return false;
+      const file = el.files && el.files[0];
+      el.value = "";
+      this.scanPhoto(file);
+      return false;
+    }
+    if (field === "followNew") {
+      this.s.followNew = Boolean(value);
+      return false;
+    }
     if (field.startsWith("lot:")) {
       this.s.lots[Number(field.slice(4))].lot = value;
       return false;
@@ -720,18 +799,26 @@ class ProductSheet {
       .split(/[,;]/)
       .map((t) => t.trim())
       .filter((t) => t.length >= 2);
+    let brandId = this.s.brand_id || null;
+    let followed = null;
+    if (!brandId && this.s.newBrand && this.s.followNew) {
+      const res = await this.ctx.client.saveBrand({ name: this.s.newBrand, scope: "tout", terms: [] });
+      brandId = res.marque.id;
+      followed = this.s.newBrand;
+    }
     const res = await this.ctx.client.saveProduct({
       id: this.product?.id || null,
       name,
-      brand_id: this.s.brand_id || null,
+      brand_id: brandId,
       gtin: this.s.gtin || null,
       models,
       lots: this.s.lots.filter((l) => l.lot.trim() || l.date).map((l) => ({ lot: l.lot.trim() || null, date: l.date || null })),
     });
     const b = res.bilan;
-    if (b && b.ok && b.trouvees) toast(`${name} : ${b.trouvees} rappel${b.trouvees > 1 ? "s" : ""} connu${b.trouvees > 1 ? "s" : ""} pour ce code-barres, à vérifier`);
-    else if (b && !b.ok) toast(`${name} enregistré · recherche du code-barres refaite à la prochaine vérification`);
-    else toast(`${name} enregistré`);
+    const also = followed ? ` · marque ${followed} suivie` : "";
+    if (b && b.ok && b.trouvees) toast(`${name} : ${b.trouvees} rappel${b.trouvees > 1 ? "s" : ""} connu${b.trouvees > 1 ? "s" : ""} pour ce code-barres, à vérifier${also}`);
+    else if (b && !b.ok) toast(`${name} enregistré · recherche du code-barres refaite à la prochaine vérification${also}`);
+    else toast(`${name} enregistré${also}`);
     return true;
   }
 

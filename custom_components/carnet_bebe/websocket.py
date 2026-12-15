@@ -60,6 +60,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_product_delete,
         ws_recall_status,
         ws_recall_check,
+        ws_product_info,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -472,3 +473,20 @@ async def ws_recall_check(
     """Vérifie tout de suite."""
     _entry, runtime = _runtime(hass, msg["entry_id"])
     connection.send_result(msg["id"], await runtime.veille.async_check())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "carnet_bebe/rappels/produit_info",
+        ENTRY_ID: str,
+        vol.Required("gtin"): vol.All(str, vol.Match(r"^\d{8,14}$")),
+    }
+)
+@websocket_api.async_response
+@_guard
+async def ws_product_info(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict
+) -> None:
+    """Code-barres scanné : nom du produit, marque suivie correspondante, rappels connus."""
+    _entry, runtime = _runtime(hass, msg["entry_id"])
+    connection.send_result(msg["id"], await runtime.veille.async_product_info(msg["gtin"]))

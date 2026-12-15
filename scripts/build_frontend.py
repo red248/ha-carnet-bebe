@@ -10,6 +10,7 @@ ORDER = [
     "forms.js",
     "views.js",
     "report.js",
+    "barcode.js",
     "rappels.js",
     "panel.js",
 ]

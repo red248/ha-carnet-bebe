@@ -50,11 +50,13 @@ Home Assistant.
   et prévient les deux parents sur leur téléphone quand un rappel touche une de leurs marques : photo, motif,
   « que faire », boutons **« Pas chez nous »** / **« Je l'ai »** (la réponse de l'un efface l'alerte chez l'autre) ;
 - marque « rayon bébé seulement » pour celles qui vendent aussi pour les adultes (Alnatura, Weleda…) ;
-- **produits** facultatifs : code-barres (scan avec l'app Home Assistant), lots et dates (DDM, DLC), ou nom du modèle
-  pour le matériel ; si le **code-barres et le lot** correspondent exactement à un rappel urgent (aliment touchant
+- **produits** facultatifs : code-barres (**photo** prise avec le téléphone, décodée dans la page : EAN-13, UPC-A, EAN-8 ;
+  nom et marque retrouvés dans Open Food Facts, Open Beauty Facts ou Open Products Facts, rappels connus affichés
+  aussitôt), lots et dates (DDM, DLC), ou nom du modèle pour le matériel ; si le **code-barres et le lot** correspondent exactement à un rappel urgent (aliment touchant
   la santé, risque de blessure, d'étouffement…), l'alerte est **critique** et sonne même en silencieux ;
 - **bilan** à l'ajout d'une marque : rappels des aliments de l'année et du matériel depuis 2021 (occasion, prêt), à trier une fois ;
-- liste des rappels **rayon bébé de la semaine** en France ; pas d'alerte non urgente la nuit (elle part le matin).
+- liste des rappels **rayon bébé de la semaine** en France ; pas d'alerte non urgente la nuit (elle part le matin) ;
+- onglet **Rappels** dans la barre flottante du panneau (pastille quand un rappel attend), tuile et bandeau sur « Aujourd'hui ».
 
 **Intégration à Home Assistant**
 - un **panneau** dans la barre latérale (au nom du bébé), pensé pour le téléphone et aussi pour les écrans muraux,
@@ -138,7 +140,9 @@ Seule la veille des rappels sort sur Internet, et seulement si au moins une marq
 toutes les 2 h, elle télécharge les fiches récentes du jeu de données public RappelConso
 (`data.economie.gouv.fr`) et les compare dans Home Assistant. Le nom d'une marque ou un code-barres n'est envoyé
 qu'au moment de son ajout, pour le bilan. Les photos des produits rappelés sont affichées depuis
-`rappel.conso.gouv.fr`.
+`rappel.conso.gouv.fr`. Un code-barres photographié est décodé dans le navigateur (la photo ne quitte pas le téléphone) ;
+le code seul est ensuite envoyé aux bases ouvertes Open Food Facts, Open Beauty Facts et Open Products Facts pour
+retrouver le nom du produit, et à RappelConso pour les rappels connus.
 
 ## Développement
 

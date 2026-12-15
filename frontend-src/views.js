@@ -28,12 +28,14 @@ const PANEL_CSS = `
     bottom: calc(24px + max(8px, var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))));
     padding: 0 max(8px, env(safe-area-inset-right, 0px)) 0 max(8px, env(safe-area-inset-left, 0px)); }
   nav.dock .in { pointer-events: auto; max-width: 520px; margin: 0 auto; transform: translateY(26px);
-    display: grid; grid-template-columns: repeat(6, 1fr); align-items: center; padding: 8px 6px; border-radius: 34px;
+    display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: center; padding: 8px 6px; border-radius: 34px;
     background: rgba(10,16,34,.82); border: 1px solid rgba(255,255,255,.10);
     box-shadow: 0 14px 34px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08);
     backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
-  nav.dock button { justify-self: center; width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center;
-    border: 1px solid transparent; color: #f2f5ff; }
+  nav.dock button { justify-self: center; width: 100%; max-width: 50px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center;
+    border: 1px solid transparent; color: #f2f5ff; position: relative; }
+  nav.dock button.badge-on::after { content: ""; position: absolute; top: 6px; right: 6px; width: 10px; height: 10px; border-radius: 50%;
+    background: var(--dot, #ffca28); box-shadow: 0 0 0 2px rgba(10,16,34,.9), 0 0 8px var(--dot, #ffca28); }
   nav.dock button.on { background: radial-gradient(circle at 50% 35%, rgba(66,133,244,.45), rgba(20,40,80,.9));
     border-color: rgba(100,170,255,.55); box-shadow: 0 0 18px rgba(66,165,245,.55); color: #64b5f6; }
 
@@ -72,8 +74,8 @@ const PANEL_CSS = `
   .links button { color: #90caf9; padding: 4px 0; }
 
   /* Tuiles : bulle d'icône, libellé, valeur */
-  .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  @media (min-width: 600px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
+  .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  @media (min-width: 600px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .tile { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 10px 12px; text-align: left; width: 100%;
     background: var(--g-inner); border: 1px solid rgba(255,255,255,.08); border-radius: 18px; }
   .tile .k { font-size: 12.5px; color: var(--cb-muted); font-weight: 600; line-height: 1.2; }

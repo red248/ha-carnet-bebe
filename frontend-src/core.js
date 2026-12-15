@@ -1,6 +1,6 @@
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.6.0";
+const CB_VERSION = "0.7.0";
 
 /* Couleurs : biberons rose, repas orange, couches turquoise, sommeil violet, soins vert… */
 const TYPES = {
@@ -441,6 +441,10 @@ class CarnetClient {
 
   recallCheck() {
     return this._mutate(this.ws("rappels/verifier"));
+  }
+
+  productInfo(gtin) {
+    return this.ws("rappels/produit_info", { gtin });
   }
 }
 

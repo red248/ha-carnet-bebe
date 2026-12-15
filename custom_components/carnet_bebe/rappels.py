@@ -149,6 +149,11 @@ def _term_re(term: str) -> re.Pattern[str]:
     return re.compile(_B + r"[\s\-'.]*".join(words) + _E)
 
 
+def term_in(term: str, text: str) -> bool:
+    """Le nom apparaît en mots entiers dans le texte (déjà replié par fold)."""
+    return bool(_term_re(term).search(text))
+
+
 def _text(rec: dict, *keys: str) -> str:
     parts = []
     for key in keys:

@@ -6,10 +6,9 @@ const TABS = [
   ["aliments", "mdi:food-apple-outline", "Diversification"],
   ["sante", "mdi:chart-bell-curve-cumulative", "Santé"],
   ["journal", "mdi:notebook-outline", "Journal"],
+  ["rappels", "mdi:shield-check-outline", "Rappels"],
 ];
-/* Onglets hors de la barre (ouverts depuis une tuile, un bandeau ou une notification) */
-const EXTRA_TABS = [["rappels", "mdi:shield-check-outline", "Rappels"]];
-const ALL_TABS = [...TABS, ...EXTRA_TABS];
+const ALL_TABS = TABS;
 
 function navigate(path) {
   history.pushState(null, "", path);
@@ -296,6 +295,14 @@ class CarnetBebePanel extends HTMLElement {
     this.$hero = this.shadowRoot.querySelector(".hero-slot");
     this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
     this.shadowRoot.addEventListener("input", (ev) => this._input(ev));
+    // photo d'un code-barres (bouton « Scanner un produit ») : ouvre la fiche produit qui la décode
+    this.shadowRoot.addEventListener("change", (ev) => {
+      const el = ev.target;
+      if (el?.dataset?.f !== "scan-product" || !this.client) return;
+      const file = el.files && el.files[0];
+      el.value = "";
+      if (file) openProductFromPhoto(this.ctx, file);
+    });
     // photo de rappel introuvable : on la retire, l'icône dessous reste visible
     this.shadowRoot.addEventListener("error", (ev) => ev.target?.matches?.("img[data-rc-pic]") && ev.target.remove(), true);
     this.shadowRoot.addEventListener("keydown", (ev) => {
@@ -372,6 +379,13 @@ class CarnetBebePanel extends HTMLElement {
     const focus = active?.dataset?.f ? { f: active.dataset.f, pos: active.selectionStart } : null;
     if (this.st.foodFilter === null) this.st.foodFilter = d.summary.counts.tested ? "tested" : "all";
     this.shadowRoot.querySelectorAll('nav.dock [data-act="tab"]').forEach((b) => b.classList.toggle("on", b.dataset.v === tab));
+    // pastille sur l'onglet Rappels quand un rappel attend les parents (rouge si urgent)
+    const rc = d.rappels ? d.rappels.fiches.filter(needsFamily) : [];
+    const dot = this.shadowRoot.querySelector('nav.dock [data-v="rappels"]');
+    if (dot) {
+      dot.classList.toggle("badge-on", rc.length > 0);
+      dot.style.setProperty("--dot", rc.some((f) => f.match.urgent) ? "#ff5252" : "#ffca28");
+    }
     if (tab === "sante" && !this.healthExtra) this._loadHealth();
     const view = { accueil: viewToday, biberons: viewBottles, aliments: viewFoods, sante: viewHealth, journal: viewJournal, rappels: viewRecalls }[tab];
     this.$hero.innerHTML = this.hero();
@@ -464,7 +478,6 @@ class CarnetBebePanel extends HTMLElement {
       switch (act) {
         case "tab":
           this.st.tab = v;
-          // les onglets hors de la barre (Rappels) ne deviennent pas l'onglet d'arrivée
           if (TABS.some(([k]) => k === v)) store("tab", v);
           if (el.dataset.type !== undefined) this.st.journalType = el.dataset.type;
           this.render();

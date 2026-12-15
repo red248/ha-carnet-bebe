@@ -155,6 +155,11 @@ def _alerts(calls: list[ServiceCall]) -> list[ServiceCall]:
     return [c for c in calls if c.data.get("message") != "clear_notification"]
 
 
+def _daytime(entry) -> None:
+    """Pas de plage de nuit : les alertes normales partent tout de suite, quelle que soit l'heure du test."""
+    entry.runtime_data.store.save_settings({"quiet_start": "", "quiet_end": ""})
+
+
 async def _ws(client, msg_type: str, entry_id: str, **payload):
     await client.send_json_auto_id(
         {"type": f"carnet_bebe/{msg_type}", "entry_id": entry_id, **payload}
@@ -166,6 +171,7 @@ async def test_bilan_then_alert_then_answer(
     hass: HomeAssistant, setup_entry, server, sent, hass_ws_client
 ) -> None:
     """Bilan silencieux à l'ajout, alerte pour un nouveau rappel, « Pas chez nous » efface tout."""
+    _daytime(setup_entry)
     records = make_records()
     server.records = [records["seat"], records["rattle"], records["gun"]]
     client = await hass_ws_client(hass)
@@ -244,6 +250,7 @@ async def test_critical_only_for_exact_lot(
     hass: HomeAssistant, setup_entry, server, sent, hass_ws_client
 ) -> None:
     """Code-barres + lot identiques sur un rappel urgent : alerte critique ; sinon normale."""
+    _daytime(setup_entry)
     records = make_records()
     client = await hass_ws_client(hass)
     entry_id = setup_entry.entry_id
@@ -292,6 +299,7 @@ async def test_not_urgent_or_other_lot_is_normal(
     hass: HomeAssistant, setup_entry, server, sent, hass_ws_client
 ) -> None:
     """Lot non concerné ou rappel sans danger : alerte normale, jamais critique."""
+    _daytime(setup_entry)
     records = make_records()
     client = await hass_ws_client(hass)
     entry_id = setup_entry.entry_id
@@ -412,3 +420,49 @@ async def test_brand_and_product_management(
         "carnet_bebe", "verifier_rappels", {}, blocking=True, return_response=True
     )
     assert res["ok"] and res["marques"] == 0
+
+
+async def test_product_info_from_scan(
+    hass: HomeAssistant, setup_entry, server, aioclient_mock, hass_ws_client
+) -> None:
+    """Code-barres scanné : nom (Open Food Facts), marque suivie reconnue, rappels connus de ce code."""
+    records = make_records()
+    server.records = [records["milk"]]
+    aioclient_mock.get(
+        "https://world.openfoodfacts.org/api/v2/product/7613287000001.json",
+        json={
+            "status": 1,
+            "product": {
+                "product_name_fr": "Optipro 1er âge",
+                "brands": "Nestlé, Guigoz",
+                "quantity": "800 g",
+                "image_front_small_url": "https://images.openfoodfacts.org/images/x.jpg",
+            },
+        },
+    )
+    for base in (
+        "https://world.openfoodfacts.org",
+        "https://world.openbeautyfacts.org",
+        "https://world.openproductsfacts.org",
+    ):
+        aioclient_mock.get(
+            f"{base}/api/v2/product/3000000000038.json", status=404, json={"status": 0}
+        )
+    client = await hass_ws_client(hass)
+    entry_id = setup_entry.entry_id
+    res = await _ws(client, "rappels/marque", entry_id, marque={"name": "Guigoz"})
+    brand_id = res["result"]["marque"]["id"]
+
+    res = await _ws(client, "rappels/produit_info", entry_id, gtin="7613287000001")
+    info = res["result"]
+    assert info["found"] and info["name"] == "Optipro 1er âge" and info["quantity"] == "800 g"
+    assert info["brand_id"] == brand_id and "brand_suggestion" not in info
+    assert info["source"] == "Open Food Facts"
+    assert [x["numero"] for x in info["rappels"]] == ["2026-12-0100"]
+
+    res = await _ws(client, "rappels/produit_info", entry_id, gtin="3000000000038")
+    info = res["result"]
+    assert info["found"] is False and info["rappels"] == [] and info["brand_id"] is None
+
+    res = await _ws(client, "rappels/produit_info", entry_id, gtin="12ab")
+    assert not res["success"]

@@ -42,6 +42,14 @@ TIMEOUT = aiohttp.ClientTimeout(total=45)
 ACTION_PREFIX = "CARNETR"
 USER_AGENT = f"ha-carnet-bebe/{VERSION} (+https://github.com/red248/ha-carnet-bebe)"
 LEVEL_RANK = {rc.LEVEL_BRAND: 0, rc.LEVEL_REF: 1, rc.LEVEL_LOT: 2}
+# Bases ouvertes interrogées pour nommer un produit scanné (alimentaire, cosmétiques, autres)
+OPEN_FACTS = (
+    ("https://world.openfoodfacts.org", "Open Food Facts"),
+    ("https://world.openbeautyfacts.org", "Open Beauty Facts"),
+    ("https://world.openproductsfacts.org", "Open Products Facts"),
+)
+OPEN_FACTS_FIELDS = "product_name,product_name_fr,generic_name_fr,generic_name,brands,quantity,image_front_small_url"
+OPEN_FACTS_TIMEOUT = aiohttp.ClientTimeout(total=8)
 
 
 class RappelConsoError(Exception):
@@ -521,6 +529,83 @@ class Veille:
             "notifications": bool(self.targets),
             "source": rc.SOURCE_NAME,
         }
+
+    # Produit scanné -------------------------------------------------------------------
+    def match_brand(self, names: list[str]) -> str | None:
+        """Marque suivie correspondant à une des marques d'une base produit (« Guigoz, Nestlé »)."""
+        for name in names:
+            folded = rc.fold(name)
+            for brand in self.data["marques"]:
+                if any(t == folded or rc.term_in(t, folded) for t in rc.brand_terms(brand)):
+                    return brand["id"]
+        return None
+
+    async def async_product_info(self, gtin: str) -> dict[str, Any]:
+        """Nom et marque d'un code-barres (bases Open Facts) et rappels connus pour ce code exact."""
+        session = async_get_clientsession(self.hass)
+        info: dict[str, Any] = {"gtin": gtin, "found": False}
+        for base, source in OPEN_FACTS:
+            try:
+                async with session.get(
+                    f"{base}/api/v2/product/{gtin}.json",
+                    params={"fields": OPEN_FACTS_FIELDS},
+                    timeout=OPEN_FACTS_TIMEOUT,
+                    headers={"User-Agent": USER_AGENT},
+                ) as resp:
+                    if resp.status != 200:
+                        continue
+                    data = await resp.json(content_type=None)
+            except (aiohttp.ClientError, TimeoutError, ValueError):
+                continue
+            product = (data or {}).get("product") or {}
+            name = next(
+                (
+                    str(product.get(k)).strip()
+                    for k in ("product_name_fr", "product_name", "generic_name_fr", "generic_name")
+                    if str(product.get(k) or "").strip()
+                ),
+                None,
+            )
+            if (data or {}).get("status") != 1 or not name:
+                continue
+            brands = [b.strip() for b in str(product.get("brands") or "").split(",") if b.strip()]
+            image = str(product.get("image_front_small_url") or "")
+            info.update(
+                found=True,
+                name=name[:80],
+                brands=brands[:5],
+                quantity=(str(product.get("quantity") or "").strip() or None),
+                image=image if image.startswith("https://images.open") else None,
+                source=source,
+            )
+            break
+        # marque suivie : d'après les marques de la base, sinon d'après le nom (« Blédina » sans marque renseignée)
+        info["brand_id"] = self.match_brand(info.get("brands") or []) or (
+            self.match_brand([info["name"]]) if info.get("name") else None
+        )
+        if not info["brand_id"] and info.get("brands"):
+            info["brand_suggestion"] = rc.brand_title(info["brands"][0])[:60]
+        try:
+            records = await self._fetch(rc.where_gtin(gtin), rc.LIGHT_FIELDS, limit=200)
+        except RappelConsoError as err:
+            info["rappels_erreur"] = str(err)
+            records = []
+        key = rc.gtin_key(gtin)
+        info["rappels"] = [
+            {
+                "numero": rc.record_key(rec),
+                "date": rec.get("date_publication"),
+                "libelle": rc.nice(rec.get("libelle")),
+                "marque": rc.brand_title(rec.get("marque_produit")),
+                "lien": rec.get("lien_vers_la_fiche_rappel"),
+            }
+            for rec in records
+            if any(
+                key in i["gtins"]
+                for i in rc.parse_identifications(rec.get("identification_produits"))
+            )
+        ][:10]
+        return info
 
     # Notifications ----------------------------------------------------------------------
     def _tag(self, number: str) -> str:
