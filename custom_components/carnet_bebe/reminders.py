@@ -263,7 +263,7 @@ class Reminders:
         )
 
     async def _send_unknown_prompt(self, entry_id: str, name: str, when: str) -> None:
-        """Biberon détecté sans quantité : une réponse libre « préparé bu »."""
+        """Biberon détecté sans quantité : réponse libre « réglage reste », ou « Pas un biberon »."""
         unit = self.store.settings.get("dose_unit") or "g"
         if self._fr:
             title = f"🍼 Biberon de {when}"
@@ -274,6 +274,7 @@ class Reminders:
                 f"150 30 = 150 {unit}, reste 30 ml ; 150 = tout bu",
             )
             open_label = "Ouvrir le carnet"
+            not_bottle = "Pas un biberon"
         else:
             title = f"🍼 Bottle at {when}"
             message = f"Which setting, and how much is left? (for {name})"
@@ -283,6 +284,7 @@ class Reminders:
                 f"150 30 = 150 {unit}, 30 ml left; 150 = all gone",
             )
             open_label = "Open the log"
+            not_bottle = "Not a bottle"
         self.store.set_internal(entry_id, "notified", True)
         await self._notify(
             {
@@ -300,6 +302,12 @@ class Reminders:
                             "behavior": "textInput",
                             "textInputButtonTitle": button,
                             "textInputPlaceholder": placeholder,
+                        },
+                        # Chauffe sans biberon (nettoyage, réservoir remis…) : la détection est supprimée.
+                        {
+                            "action": self._action(entry_id, "nob"),
+                            "title": not_bottle,
+                            "destructive": True,
                         },
                         {"action": "URI", "title": open_label, "uri": f"/{PANEL_URL}"},
                     ],
@@ -356,6 +364,13 @@ class Reminders:
             self.hass.async_create_task(self._clear(self._bottle_tag(target)))
             return
         prepared = bottle.get("prepared") or None
+        if choice == "nob":
+            # « Pas un biberon » : seulement si personne n'a choisi de réglage entre-temps.
+            if prepared is None and not bottle.get("dose"):
+                self.store.delete_entry(target)
+            else:
+                self.hass.async_create_task(self._clear(self._bottle_tag(target)))
+            return
         update: dict[str, Any] | None = None
         if prepared:
             consumed = {

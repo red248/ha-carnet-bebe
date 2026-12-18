@@ -280,7 +280,8 @@ async def test_prompt_without_amount(
     assert data["message"] == "Quel réglage, et combien il en reste ? (pour Léo)"
     actions = data["data"]["actions"]
     assert actions[0]["behavior"] == "textInput"
-    assert actions[1] == {"action": "URI", "title": "Ouvrir le carnet", "uri": "/carnet-bebe"}
+    assert actions[1]["title"] == "Pas un biberon" and actions[1]["destructive"] is True
+    assert actions[2] == {"action": "URI", "title": "Ouvrir le carnet", "uri": "/carnet-bebe"}
     hass.bus.async_fire(
         "mobile_app_notification_action", {"action": actions[0]["action"], "reply_text": "150 30"}
     )
@@ -288,6 +289,49 @@ async def test_prompt_without_amount(
     done = setup_entry.runtime_data.store.entries[bottle["id"]]
     assert (done["dose"], done["prepared"], done["consumed"]) == (150, 170, 140)
     assert papa[-1].data["message"] == "clear_notification"
+
+
+@pytest.mark.parametrize(
+    "entry_options",
+    [{CONF_NOTIFY: ["mobile_app_papa"], CONF_MACHINE_SENSOR: SENSOR}],
+)
+async def test_not_a_bottle(
+    hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    """« Pas un biberon » (nettoyage…) supprime la détection, jamais un biberon déjà réglé."""
+    papa = async_mock_service(hass, "notify", "mobile_app_papa")
+    store = setup_entry.runtime_data.store
+    freezer.move_to(
+        dt_util.now().replace(hour=12, minute=0) + timedelta(days=1)
+    )  # en journée, après le démarrage
+    hass.states.async_set(SENSOR, "100")
+    hass.states.async_set(SENSOR, "250")
+    await hass.async_block_till_done()
+    first = bottles(setup_entry)[0]
+    freezer.tick(timedelta(minutes=61))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    action = papa[0].data["data"]["actions"][1]["action"]
+    assert action.endswith(f"|{first['id']}|nob")
+    hass.bus.async_fire("mobile_app_notification_action", {"action": action})
+    await hass.async_block_till_done()
+    assert first["id"] not in store.entries
+    assert papa[-1].data["message"] == "clear_notification"
+    assert hass.states.get("binary_sensor.leo_biberon_a_completer").state == "off"
+    # une détection dont le réglage a été choisi entre-temps n'est pas supprimée
+    freezer.tick(timedelta(hours=2))
+    hass.states.async_set(SENSOR, "100")
+    hass.states.async_set(SENSOR, "250")
+    await hass.async_block_till_done()
+    second = bottles(setup_entry)[0]
+    freezer.tick(timedelta(minutes=61))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    action = papa[-1].data["data"]["actions"][1]["action"]
+    store.update_entry(second["id"], {"dose": 150, "prepared": 170})
+    hass.bus.async_fire("mobile_app_notification_action", {"action": action})
+    await hass.async_block_till_done()
+    assert store.entries[second["id"]]["dose"] == 150
 
 
 @pytest.mark.parametrize(

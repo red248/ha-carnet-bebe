@@ -79,6 +79,14 @@ const quick = {
     await ctx.client.saveEntry({ id, unknown: true });
     toast("🍼 Biberon gardé sans quantité", { label: "Annuler", run: () => ctx.client.saveEntry({ id, unknown: false }) });
   },
+  /* « Pas un biberon » : la machine a chauffé sans biberon (nettoyage…), la détection est supprimée. */
+  async notBottle(ctx, id) {
+    const b = ctx.client.data.byId.get(id);
+    if (!b) return;
+    const { id: _id, by, by_name, created, updated, updated_by, notified, ...rest } = b;
+    await ctx.client.deleteEntry(id);
+    toast("🍼 Détection supprimée", { label: "Annuler", run: () => ctx.client.saveEntry(rest) });
+  },
   async sleep(ctx) {
     const current = ctx.client.data.summary.sleep.current;
     if (current) {
@@ -131,6 +139,11 @@ async function bottleAct(host, act, el) {
       host.st.other = null;
       host.st.fixQty = null;
       await quick.skip(host.ctx, id);
+      return true;
+    case "not-bottle":
+      host.st.other = null;
+      host.st.fixQty = null;
+      await quick.notBottle(host.ctx, id);
       return true;
     case "other":
       host.st.other = host.st.other === id ? null : id;

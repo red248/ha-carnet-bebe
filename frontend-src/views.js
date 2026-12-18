@@ -199,12 +199,14 @@ function bottleBlock(p) {
     const of = label === "Aujourd'hui" ? "de " : label === "Hier" ? "d'hier, " : `du ${label.toLowerCase()}, `;
     const when = `${of}${fmt.time(e.ts)}${e.auto ? " · détecté" : ""}`;
     const skip = `<button data-act="skip" data-id="${e.id}">Je ne sais plus</button>`;
+    // Chauffe sans biberon (nettoyage, réservoir remis…) : la détection peut être supprimée.
+    const notBottle = e.auto ? `<button data-act="not-bottle" data-id="${e.id}" style="color:#ef9a9a">Pas un biberon</button>` : "";
     if (!e.prepared || p.st.fixQty === e.id) {
       return `<div class="bib-item">
         <div class="bib-head">${bubble(TYPES.biberon.icon, TYPES.biberon.color, 38, 21)}
           <span class="grow"><div class="t">Biberon ${when}</div><div class="s">${e.prepared ? `Corriger le réglage (${esc(bottleAmount(d.settings, e))})` : "Quel réglage sur la machine ?"}</div></span></div>
         ${qtyGrid(d, "set-qty", e.id)}
-        <div class="links"><button data-act="edit" data-id="${e.id}">Modifier l'heure, le lieu…</button>${e.prepared ? `<button data-act="fix-qty" data-id="">Annuler</button>` : skip}</div>
+        <div class="links"><button data-act="edit" data-id="${e.id}">Modifier l'heure, le lieu…</button>${e.prepared ? `<button data-act="fix-qty" data-id="">Annuler</button>` : skip + notBottle}</div>
       </div>`;
     }
     const prepared = e.prepared;

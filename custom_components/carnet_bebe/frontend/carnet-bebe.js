@@ -3,7 +3,7 @@
 /* ===== core.js ===== */
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.7.1";
+const CB_VERSION = "0.7.2";
 
 /* Couleurs : biberons rose, repas orange, couches turquoise, sommeil violet, soins vert… */
 const TYPES = {
@@ -2442,12 +2442,14 @@ function bottleBlock(p) {
     const of = label === "Aujourd'hui" ? "de " : label === "Hier" ? "d'hier, " : `du ${label.toLowerCase()}, `;
     const when = `${of}${fmt.time(e.ts)}${e.auto ? " · détecté" : ""}`;
     const skip = `<button data-act="skip" data-id="${e.id}">Je ne sais plus</button>`;
+    // Chauffe sans biberon (nettoyage, réservoir remis…) : la détection peut être supprimée.
+    const notBottle = e.auto ? `<button data-act="not-bottle" data-id="${e.id}" style="color:#ef9a9a">Pas un biberon</button>` : "";
     if (!e.prepared || p.st.fixQty === e.id) {
       return `<div class="bib-item">
         <div class="bib-head">${bubble(TYPES.biberon.icon, TYPES.biberon.color, 38, 21)}
           <span class="grow"><div class="t">Biberon ${when}</div><div class="s">${e.prepared ? `Corriger le réglage (${esc(bottleAmount(d.settings, e))})` : "Quel réglage sur la machine ?"}</div></span></div>
         ${qtyGrid(d, "set-qty", e.id)}
-        <div class="links"><button data-act="edit" data-id="${e.id}">Modifier l'heure, le lieu…</button>${e.prepared ? `<button data-act="fix-qty" data-id="">Annuler</button>` : skip}</div>
+        <div class="links"><button data-act="edit" data-id="${e.id}">Modifier l'heure, le lieu…</button>${e.prepared ? `<button data-act="fix-qty" data-id="">Annuler</button>` : skip + notBottle}</div>
       </div>`;
     }
     const prepared = e.prepared;
@@ -4381,6 +4383,14 @@ const quick = {
     await ctx.client.saveEntry({ id, unknown: true });
     toast("🍼 Biberon gardé sans quantité", { label: "Annuler", run: () => ctx.client.saveEntry({ id, unknown: false }) });
   },
+  /* « Pas un biberon » : la machine a chauffé sans biberon (nettoyage…), la détection est supprimée. */
+  async notBottle(ctx, id) {
+    const b = ctx.client.data.byId.get(id);
+    if (!b) return;
+    const { id: _id, by, by_name, created, updated, updated_by, notified, ...rest } = b;
+    await ctx.client.deleteEntry(id);
+    toast("🍼 Détection supprimée", { label: "Annuler", run: () => ctx.client.saveEntry(rest) });
+  },
   async sleep(ctx) {
     const current = ctx.client.data.summary.sleep.current;
     if (current) {
@@ -4433,6 +4443,11 @@ async function bottleAct(host, act, el) {
       host.st.other = null;
       host.st.fixQty = null;
       await quick.skip(host.ctx, id);
+      return true;
+    case "not-bottle":
+      host.st.other = null;
+      host.st.fixQty = null;
+      await quick.notBottle(host.ctx, id);
       return true;
     case "other":
       host.st.other = host.st.other === id ? null : id;
