@@ -410,6 +410,12 @@ def build(lang):
                                 "Minimum gap between two bottles",
                             )
                         ),
+                        "machine_max_heat": L(
+                            t(
+                                "Chauffe maximale d'un biberon",
+                                "Maximum heating time for a bottle",
+                            )
+                        ),
                     },
                     "data_description": {
                         "notify_services": L(
@@ -446,6 +452,12 @@ def build(lang):
                             t(
                                 "Une chauffe moins de X min après un biberon déjà noté est ignorée.",
                                 "Heating less than X min after a logged bottle is ignored.",
+                            )
+                        ),
+                        "machine_max_heat": L(
+                            t(
+                                "Plus longtemps au-dessus du seuil, ce n'est pas un biberon (nettoyage, réservoir remis en place…) : la détection est retirée, sauf si un réglage a déjà été choisi. 0 = jamais.",
+                                "Above the threshold for longer, it is not a bottle (cleaning, tank put back…): the detection is removed unless a setting was already chosen. 0 = never.",
                             )
                         ),
                     },

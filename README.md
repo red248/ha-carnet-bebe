@@ -18,7 +18,8 @@ Home Assistant.
 - **volume réel** : la poudre ajoute du volume (150 g donnent environ 170 ml). Le carnet calcule le volume avec un coefficient
   réglable (1,14 par défaut, arrondi à 5 ml) ; tout ce qui est bu est compté en ml réels ;
 - détection automatique d'une machine (BabyBrezza…) par sa consommation électrique (optionnel) : seule l'heure est notée, le réglage se choisit ensuite ;
-  une chauffe sans biberon (nettoyage, réservoir remis en place…) se supprime d'un appui sur « Pas un biberon », à l'accueil ou dans la notification ;
+  une chauffe trop longue pour un biberon (nettoyage, réservoir remis en place : plus de 2 min 30 au-dessus du seuil, réglable)
+  est écartée toute seule, et une autre fausse détection se supprime d'un appui sur « Pas un biberon », à l'accueil ou dans la notification ;
 - notification actionnable sur les téléphones des parents si le biberon n'est pas rempli au bout d'1 h (réglable) : « Tout bu », « Il reste ~30 ml »,
   « La moitié » ou réponse libre en ml restants (« 150 30 » = réglage 150, reste 30 ml, pour un biberon détecté) ;
   la réponse de l'un efface la notification chez l'autre ; **pas de notification la nuit** (21:00 → 07:30, réglable) ;

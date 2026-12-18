@@ -8,14 +8,16 @@ import logging
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_MACHINE_INTERVAL,
+    CONF_MACHINE_MAX_HEAT,
     CONF_MACHINE_SENSOR,
     CONF_MACHINE_THRESHOLD,
     DEFAULT_MACHINE_INTERVAL,
+    DEFAULT_MACHINE_MAX_HEAT,
     DEFAULT_MACHINE_THRESHOLD,
     T_BOTTLE,
 )
@@ -47,7 +49,12 @@ class MachineWatcher:
         self.interval = timedelta(
             minutes=float(entry.options.get(CONF_MACHINE_INTERVAL, DEFAULT_MACHINE_INTERVAL))
         )
+        # Chauffe trop longue pour un biberon (nettoyage, réservoir remis en place…) : 0 = pas de tri.
+        self.max_heat = timedelta(
+            minutes=float(entry.options.get(CONF_MACHINE_MAX_HEAT, DEFAULT_MACHINE_MAX_HEAT))
+        )
         self._unsub = None
+        self._heat_timer = None
         self._ready_at = dt_util.utcnow()
 
     @callback
@@ -61,6 +68,7 @@ class MachineWatcher:
     @callback
     def async_stop(self) -> None:
         """Arrête la surveillance."""
+        self._end_heat()
         if self._unsub:
             self._unsub()
             self._unsub = None
@@ -75,6 +83,9 @@ class MachineWatcher:
         # au retour d'une indisponibilité (redémarrage, prise qui décroche).
         if before is None or after is None:
             return
+        if after <= self.threshold:
+            self._end_heat()
+            return
         if not (before <= self.threshold < after):
             return
         now = dt_util.utcnow()
@@ -83,7 +94,52 @@ class MachineWatcher:
         if now < self._ready_at:
             _LOGGER.debug("Passage du seuil ignoré : démarrage il y a moins de %s", STARTUP_GRACE)
             return
-        self.async_detected(now)
+        entry = self.async_detected(now)
+        if entry is not None and self.max_heat > timedelta(0):
+            self._watch_heat(entry["id"])
+
+    @callback
+    def _watch_heat(self, entry_id: str) -> None:
+        """Vérifie, au bout de la durée maximale, que la machine a bien fini de chauffer."""
+        self._end_heat()
+
+        @callback
+        def _check(_now: datetime) -> None:
+            self._heat_timer = None
+            state = self.hass.states.get(self.sensor) if self.sensor else None
+            value = _number(state.state if state else None)
+            # Fin de chauffe manquée ou capteur indisponible : dans le doute, on garde le biberon.
+            if value is not None and value > self.threshold:
+                self.async_long_heat(entry_id)
+
+        self._heat_timer = async_call_later(self.hass, self.max_heat, _check)
+
+    @callback
+    def _end_heat(self) -> None:
+        if self._heat_timer:
+            self._heat_timer()
+            self._heat_timer = None
+
+    @callback
+    def async_long_heat(self, entry_id: str) -> None:
+        """Chauffe trop longue : nettoyage ou réservoir remis, pas un biberon. La détection est retirée.
+
+        Sauf si quelqu'un l'a déjà complétée pendant la chauffe (réglage, quantité, « Je ne sais plus »).
+        """
+        entry = self.store.entries.get(entry_id)
+        if entry is None:
+            return
+        if entry.get("unknown") or any(
+            entry.get(k) is not None for k in ("dose", "prepared", "consumed")
+        ):
+            _LOGGER.debug("Chauffe longue, mais biberon %s déjà complété : gardé", entry_id)
+            return
+        _LOGGER.info(
+            "Chauffe de plus de %s : pas un biberon (nettoyage ?), détection %s retirée",
+            self.max_heat,
+            entry_id,
+        )
+        self.store.delete_entry(entry_id)
 
     @callback
     def async_detected(self, now: datetime) -> dict | None:

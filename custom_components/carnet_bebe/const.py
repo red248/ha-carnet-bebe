@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "carnet_bebe"
-VERSION: Final = "0.7.2"
+VERSION: Final = "0.8.0"
 
 STORAGE_VERSION: Final = 1
 STORAGE_PREFIX: Final = DOMAIN  # fichier .storage/carnet_bebe.<storage_id>
@@ -33,11 +33,16 @@ CONF_NOTIFY_DELAY: Final = "notify_delay"
 CONF_MACHINE_SENSOR: Final = "machine_sensor"
 CONF_MACHINE_THRESHOLD: Final = "machine_threshold"
 CONF_MACHINE_INTERVAL: Final = "machine_interval"
+CONF_MACHINE_MAX_HEAT: Final = "machine_max_heat"
 CONF_VITD_TIME: Final = "vitamin_d_time"
 
 DEFAULT_NOTIFY_DELAY: Final = 60
 DEFAULT_MACHINE_THRESHOLD: Final = 180
 DEFAULT_MACHINE_INTERVAL: Final = 45
+# Une chauffe plus longue n'est pas un biberon (nettoyage, réservoir remis en place…), en minutes
+# au-dessus du seuil. Relevés du 18/12 : biberons ~1 min, réservoir rempli puis biberon ~2 min,
+# nettoyage ~3 min 20.
+DEFAULT_MACHINE_MAX_HEAT: Final = 2.5
 
 # Types d'entrées du journal
 T_BOTTLE: Final = "biberon"

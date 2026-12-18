@@ -9,6 +9,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import async_fire_time_changed, async_mock_service
 
 from custom_components.carnet_bebe.const import (
+    CONF_MACHINE_MAX_HEAT,
     CONF_MACHINE_SENSOR,
     CONF_MACHINE_THRESHOLD,
     CONF_NOTIFY,
@@ -64,6 +65,71 @@ async def test_machine_detection(
     hass.states.async_set(SENSOR, "270")
     await hass.async_block_till_done()
     assert len(bottles(setup_entry)) == 2
+
+
+@pytest.mark.parametrize(
+    "entry_options", [{CONF_MACHINE_SENSOR: SENSOR, CONF_MACHINE_THRESHOLD: 180}]
+)
+async def test_long_heat_not_a_bottle(
+    hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Plus de 2 min 30 au-dessus du seuil : nettoyage ou réservoir remis, la détection est retirée."""
+    store = setup_entry.runtime_data.store
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0) + timedelta(days=1))
+
+    async def heat(minutes: float) -> str:
+        hass.states.async_set(SENSOR, "100")
+        hass.states.async_set(SENSOR, "275")
+        await hass.async_block_till_done()
+        entry_id = max(bottles(setup_entry), key=lambda e: e["ts"])["id"]
+        for _ in range(int(minutes * 2)):
+            freezer.tick(timedelta(seconds=30))
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+        hass.states.async_set(SENSOR, "120")
+        await hass.async_block_till_done()
+        return entry_id
+
+    # nettoyage : 3 min 30 de chauffe → retiré
+    cleaning = await heat(3.5)
+    assert cleaning not in store.entries
+    # un vrai biberon juste après n'est pas bloqué par l'écart de 45 min
+    freezer.tick(timedelta(minutes=5))
+    bottle = await heat(1)
+    assert bottle in store.entries
+    freezer.tick(timedelta(minutes=10))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert bottle in store.entries
+    # chauffe longue, mais réglage déjà choisi pendant la chauffe → gardé
+    freezer.tick(timedelta(hours=1))
+    hass.states.async_set(SENSOR, "100")
+    hass.states.async_set(SENSOR, "280")
+    await hass.async_block_till_done()
+    chosen = max(bottles(setup_entry), key=lambda e: e["ts"])["id"]
+    store.update_entry(chosen, {"dose": 150, "prepared": 170})
+    freezer.tick(timedelta(minutes=4))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert chosen in store.entries
+
+
+@pytest.mark.parametrize(
+    "entry_options",
+    [{CONF_MACHINE_SENSOR: SENSOR, CONF_MACHINE_THRESHOLD: 180, CONF_MACHINE_MAX_HEAT: 0}],
+)
+async def test_long_heat_filter_off(
+    hass: HomeAssistant, setup_entry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Tri désactivé (0) : une chauffe longue reste un biberon détecté."""
+    freezer.move_to(dt_util.now().replace(hour=12, minute=0) + timedelta(days=1))
+    hass.states.async_set(SENSOR, "100")
+    hass.states.async_set(SENSOR, "275")
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(minutes=5))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(bottles(setup_entry)) == 1
 
 
 @pytest.mark.parametrize(
@@ -195,6 +261,7 @@ async def test_default_delay_and_manual_completion(
     )  # en journée, après le démarrage
     hass.states.async_set(SENSOR, "100")
     hass.states.async_set(SENSOR, "250")
+    hass.states.async_set(SENSOR, "100")  # fin de la chauffe
     await hass.async_block_till_done()
     bottle = bottles(setup_entry)[0]
     freezer.tick(timedelta(minutes=40))
@@ -214,6 +281,7 @@ async def test_default_delay_and_manual_completion(
     freezer.tick(timedelta(minutes=50))
     hass.states.async_set(SENSOR, "100")
     hass.states.async_set(SENSOR, "250")
+    hass.states.async_set(SENSOR, "100")  # fin de la chauffe
     await hass.async_block_till_done()
     freezer.tick(timedelta(minutes=59))
     async_fire_time_changed(hass)
@@ -239,6 +307,7 @@ async def test_detected_bottle_time_only(
     )  # en journée, après le démarrage
     hass.states.async_set(SENSOR, "100")
     hass.states.async_set(SENSOR, "250")
+    hass.states.async_set(SENSOR, "100")  # fin de la chauffe
     await hass.async_block_till_done()
     detected = next(b for b in bottles(setup_entry) if b.get("auto"))
     assert detected["prepared"] is None
@@ -270,6 +339,7 @@ async def test_prompt_without_amount(
     )  # en journée, après le démarrage
     hass.states.async_set(SENSOR, "100")
     hass.states.async_set(SENSOR, "250")
+    hass.states.async_set(SENSOR, "100")  # fin de la chauffe
     await hass.async_block_till_done()
     bottle = bottles(setup_entry)[0]
     freezer.tick(timedelta(minutes=61))
@@ -306,6 +376,7 @@ async def test_not_a_bottle(
     )  # en journée, après le démarrage
     hass.states.async_set(SENSOR, "100")
     hass.states.async_set(SENSOR, "250")
+    hass.states.async_set(SENSOR, "100")  # fin de la chauffe
     await hass.async_block_till_done()
     first = bottles(setup_entry)[0]
     freezer.tick(timedelta(minutes=61))
@@ -322,6 +393,7 @@ async def test_not_a_bottle(
     freezer.tick(timedelta(hours=2))
     hass.states.async_set(SENSOR, "100")
     hass.states.async_set(SENSOR, "250")
+    hass.states.async_set(SENSOR, "100")  # fin de la chauffe
     await hass.async_block_till_done()
     second = bottles(setup_entry)[0]
     freezer.tick(timedelta(minutes=61))

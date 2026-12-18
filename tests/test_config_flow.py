@@ -78,12 +78,14 @@ async def test_options_and_reconfigure(hass: HomeAssistant, setup_entry) -> None
             CONF_MACHINE_SENSOR: "sensor.prise",
             "machine_threshold": 180,
             "machine_interval": 45,
+            "machine_max_heat": 3,
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert setup_entry.options[CONF_NOTIFY] == ["mobile_app_papa"]
     assert setup_entry.runtime_data.machine.sensor == "sensor.prise"
+    assert setup_entry.runtime_data.machine.max_heat.total_seconds() == 180
 
     result = await setup_entry.start_reconfigure_flow(hass)
     result = await hass.config_entries.flow.async_configure(

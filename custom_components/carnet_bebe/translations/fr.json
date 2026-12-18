@@ -43,7 +43,8 @@
           "vitamin_d_time": "Rappel de vitamine D à",
           "machine_sensor": "Puissance de la machine à biberons",
           "machine_threshold": "Seuil de préparation",
-          "machine_interval": "Écart minimal entre deux biberons"
+          "machine_interval": "Écart minimal entre deux biberons",
+          "machine_max_heat": "Chauffe maximale d'un biberon"
         },
         "data_description": {
           "notify_services": "Services notify de l'app mobile. Les deux parents reçoivent la question ; la réponse de l'un efface la notification chez l'autre.",
@@ -51,7 +52,8 @@
           "vitamin_d_time": "Vide = pas de rappel. Le rappel n'est envoyé que si la vitamine D n'est pas encore notée.",
           "machine_sensor": "Optionnel. Un biberon « à compléter » est créé quand la puissance passe au-dessus du seuil.",
           "machine_threshold": "Passage de ≤ seuil à > seuil, jamais au retour d'une indisponibilité.",
-          "machine_interval": "Une chauffe moins de X min après un biberon déjà noté est ignorée."
+          "machine_interval": "Une chauffe moins de X min après un biberon déjà noté est ignorée.",
+          "machine_max_heat": "Plus longtemps au-dessus du seuil, ce n'est pas un biberon (nettoyage, réservoir remis en place…) : la détection est retirée, sauf si un réglage a déjà été choisi. 0 = jamais."
         }
       }
     }

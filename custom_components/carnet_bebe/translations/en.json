@@ -43,7 +43,8 @@
           "vitamin_d_time": "Vitamin D reminder at",
           "machine_sensor": "Bottle maker power",
           "machine_threshold": "Preparation threshold",
-          "machine_interval": "Minimum gap between two bottles"
+          "machine_interval": "Minimum gap between two bottles",
+          "machine_max_heat": "Maximum heating time for a bottle"
         },
         "data_description": {
           "notify_services": "Mobile app notify services. Both parents get the question; one answer clears it for the other.",
@@ -51,7 +52,8 @@
           "vitamin_d_time": "Empty = no reminder. Only sent when vitamin D isn't logged yet.",
           "machine_sensor": "Optional. A bottle “to complete” is created when power goes above the threshold.",
           "machine_threshold": "Crossing from ≤ threshold to > threshold, never when coming back from unavailable.",
-          "machine_interval": "Heating less than X min after a logged bottle is ignored."
+          "machine_interval": "Heating less than X min after a logged bottle is ignored.",
+          "machine_max_heat": "Above the threshold for longer, it is not a bottle (cleaning, tank put back…): the detection is removed unless a setting was already chosen. 0 = never."
         }
       }
     }

@@ -24,6 +24,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_BIRTH_DATE,
     CONF_MACHINE_INTERVAL,
+    CONF_MACHINE_MAX_HEAT,
     CONF_MACHINE_SENSOR,
     CONF_MACHINE_THRESHOLD,
     CONF_NOTIFY,
@@ -33,6 +34,7 @@ from .const import (
     CONF_STORAGE_ID,
     CONF_VITD_TIME,
     DEFAULT_MACHINE_INTERVAL,
+    DEFAULT_MACHINE_MAX_HEAT,
     DEFAULT_MACHINE_THRESHOLD,
     DEFAULT_NOTIFY_DELAY,
     DOMAIN,
@@ -204,6 +206,12 @@ class CarnetOptionsFlow(OptionsFlowWithReload):
                 default=opts.get(CONF_MACHINE_INTERVAL, DEFAULT_MACHINE_INTERVAL),
             ): selector.NumberSelector(
                 selector.NumberSelectorConfig(min=5, max=240, step=5, unit_of_measurement="min")
+            ),
+            vol.Required(
+                CONF_MACHINE_MAX_HEAT,
+                default=opts.get(CONF_MACHINE_MAX_HEAT, DEFAULT_MACHINE_MAX_HEAT),
+            ): selector.NumberSelector(
+                selector.NumberSelectorConfig(min=0, max=30, step=0.5, unit_of_measurement="min")
             ),
         }
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
