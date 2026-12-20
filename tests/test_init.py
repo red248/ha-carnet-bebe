@@ -327,3 +327,38 @@ async def test_bottle_unknown(hass: HomeAssistant, setup_entry) -> None:
     assert store.last_pending_bottle() is None
     last = hass.states.get("sensor.leo_dernier_biberon").attributes
     assert (last["reglage"], last["prepare_ml"], last["a_completer"]) == (150, 170, False)
+
+
+async def test_meal_same_jar_and_form(hass: HomeAssistant, setup_entry) -> None:
+    """Pot à plusieurs aliments (même numéro, une quantité) et forme d'un fruit."""
+    store = setup_entry.runtime_data.store
+    res = await hass.services.async_call(
+        DOMAIN,
+        "ajouter_repas",
+        {
+            "aliments": ["pomme de terre", "carotte"],
+            "meme_pot": True,
+            "quantite": 0.5,
+            "unite": "pot",
+        },
+        blocking=True,
+        return_response=True,
+    )
+    items = store.entries[res["id"]]["items"]
+    assert [(i["food"], i["jar"], i["qty"], i["unit"]) for i in items] == [
+        ("pomme_de_terre", 1, 0.5, "pot"),
+        ("carotte", 1, 0.5, "pot"),
+    ]
+    res = await hass.services.async_call(
+        DOMAIN,
+        "ajouter_repas",
+        {"aliments": ["pomme"], "forme": "morceaux"},
+        blocking=True,
+        return_response=True,
+    )
+    item = store.entries[res["id"]]["items"][0]
+    assert (item["food"], item["form"], item["jar"]) == ("pomme", "morceaux", None)
+    # les deux légumes du pot comptent chacun comme une prise
+    summary = setup_entry.runtime_data.coordinator.compute()
+    assert summary["foods"]["carotte"]["exposures"] == 1
+    assert summary["foods"]["pomme_de_terre"]["exposures"] == 1

@@ -46,9 +46,17 @@ def describe(
         extra = " · ".join(x for x in (entry.get("milk"), entry.get("place")) if x)
         return title, "\n".join(x for x in (extra, note) if x)
     if kind == T_MEAL:
-        ids = [i["food"] for i in entry.get("items", [])]
+        items = entry.get("items", [])
+        ids = [i["food"] for i in items]
         new = [i for i in ids if (entry["id"], i) in first_ids]
-        title = f"🥄 {names(ids)}"
+        # Aliments d'un même pot (numéro « jar ») : « Pomme de terre + Carotte »
+        groups: list[list[str]] = []
+        for i, item in enumerate(items):
+            if item.get("jar") and i and items[i - 1].get("jar") == item["jar"]:
+                groups[-1].append(item["food"])
+            else:
+                groups.append([item["food"]])
+        title = "🥄 " + ", ".join(" + ".join(names([f]) for f in g) for g in groups)
         if new:
             title += " ★"
         desc = f"Nouveau : {names(new)}" if new else ""

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Final
 
 DOMAIN: Final = "carnet_bebe"
-VERSION: Final = "0.8.0"
+VERSION: Final = "0.9.0"
 
 STORAGE_VERSION: Final = 1
 STORAGE_PREFIX: Final = DOMAIN  # fichier .storage/carnet_bebe.<storage_id>
@@ -99,6 +99,8 @@ ACCEPTANCE: Final = ("aime", "neutre", "refuse")
 MEAL_SLOTS: Final = ("matin", "midi", "gouter", "soir")
 MEAL_SLOT_HOURS: Final = {"matin": 8, "midi": 12, "gouter": 16, "soir": 19}
 FOOD_UNITS: Final = ("cuilleres", "g", "ml", "pot")
+# Forme d'un fruit (ou d'un pot qui en contient) : compote, écrasé, en morceaux
+FOOD_FORMS: Final = ("compote", "ecrase", "morceaux")
 
 # Biberons : le réglage de la machine (« dose », en g ou en ml d'eau) donne un volume réel plus grand
 # une fois la poudre ajoutée (volume = dose x coefficient, arrondi à 5 ml).

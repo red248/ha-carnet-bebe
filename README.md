@@ -28,7 +28,9 @@ Home Assistant.
 
 **Diversification et allergies**
 - catalogue d'environ 90 aliments + vos aliments perso, rattachés aux **14 allergènes majeurs** (UE) ;
-- repas notés par moment (Midi par défaut, Soir ; Matin et Goûter activables) et par jour, sans heure à saisir ;
+- repas notés par moment (Midi par défaut, Soir ; Matin et Goûter activables) ou à une heure précise, et par jour ;
+- petits pots à plusieurs aliments (« Même pot » : une seule quantité, chaque aliment compte comme goûté) ;
+- forme des fruits : compote, écrasé ou morceaux ; quantités en pots par fractions (¼ ⅓ ½ ⅔ ¾…) ;
 - statut de chaque aliment : à découvrir, en observation, introduit, bien toléré, réaction, à éviter ;
 - **fenêtre d'observation** après un nouvel aliment (3 jours par défaut) et alertes à la saisie :
   deux nouveaux aliments dans le même repas, un autre aliment encore en observation, un allergène majeur,

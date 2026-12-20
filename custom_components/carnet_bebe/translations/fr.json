@@ -81,6 +81,13 @@
         "soir": "Soir"
       }
     },
+    "food_form": {
+      "options": {
+        "compote": "Compote",
+        "ecrase": "Écrasé",
+        "morceaux": "Morceaux"
+      }
+    },
     "acceptance": {
       "options": {
         "aime": "Aimé",
@@ -334,6 +341,14 @@
         "gout": {
           "name": "Accueil",
           "description": "A-t-il aimé ?"
+        },
+        "forme": {
+          "name": "Forme",
+          "description": "Pour un fruit : compote, écrasé ou en morceaux."
+        },
+        "meme_pot": {
+          "name": "Même pot",
+          "description": "Les aliments sont dans le même pot (ex. pomme de terre + carotte) : une seule quantité."
         },
         "lieu": {
           "name": "Lieu",

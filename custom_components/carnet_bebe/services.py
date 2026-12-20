@@ -25,6 +25,7 @@ from .const import (
     CARE_KINDS,
     DIAPER_KINDS,
     DOMAIN,
+    FOOD_FORMS,
     FOOD_UNITS,
     MEAL_SLOT_HOURS,
     MEAL_SLOTS,
@@ -158,14 +159,18 @@ def async_setup_services(hass: HomeAssistant) -> None:
         return {"convertis": store.convert_bottles(call.data.get("coefficient"))}
 
     async def ajouter_repas(call: ServiceCall) -> ServiceResponse:
+        foods = call.data["aliments"]
+        jar = 1 if call.data.get("meme_pot") and len(foods) > 1 else None
         items = [
             {
                 "food": food,
                 "qty": call.data.get("quantite"),
                 "unit": call.data.get("unite"),
                 "accept": call.data.get("gout"),
+                "form": call.data.get("forme"),
+                "jar": jar,
             }
-            for food in call.data["aliments"]
+            for food in foods
         ]
         data = {"items": items, "place": call.data.get("lieu")}
         if slot := call.data.get("moment"):
@@ -379,6 +384,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 vol.Optional("quantite"): vol.Coerce(float),
                 vol.Optional("unite"): vol.In(FOOD_UNITS),
                 vol.Optional("gout"): vol.In(ACCEPTANCE),
+                vol.Optional("forme"): vol.In(FOOD_FORMS),
+                vol.Optional("meme_pot", default=False): cv.boolean,
                 vol.Optional("lieu"): cv.string,
                 vol.Optional("moment"): vol.In(MEAL_SLOTS),
             }

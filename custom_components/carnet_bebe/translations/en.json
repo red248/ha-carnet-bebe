@@ -81,6 +81,13 @@
         "soir": "Dinner"
       }
     },
+    "food_form": {
+      "options": {
+        "compote": "Purée",
+        "ecrase": "Mashed",
+        "morceaux": "Pieces"
+      }
+    },
     "acceptance": {
       "options": {
         "aime": "Liked",
@@ -334,6 +341,14 @@
         "gout": {
           "name": "Liking",
           "description": "Did the baby like it?"
+        },
+        "forme": {
+          "name": "Form",
+          "description": "For a fruit: purée, mashed or pieces."
+        },
+        "meme_pot": {
+          "name": "Same jar",
+          "description": "The foods are in the same jar (e.g. potato + carrot): one quantity."
         },
         "lieu": {
           "name": "Place",

@@ -114,6 +114,17 @@ SERVICES = {
             "quantite": t(("Quantité", ""), ("Quantity", "")),
             "unite": t(("Unité", ""), ("Unit", "")),
             "gout": t(("Accueil", "A-t-il aimé ?"), ("Liking", "Did the baby like it?")),
+            "forme": t(
+                ("Forme", "Pour un fruit : compote, écrasé ou en morceaux."),
+                ("Form", "For a fruit: purée, mashed or pieces."),
+            ),
+            "meme_pot": t(
+                (
+                    "Même pot",
+                    "Les aliments sont dans le même pot (ex. pomme de terre + carotte) : une seule quantité.",
+                ),
+                ("Same jar", "The foods are in the same jar (e.g. potato + carrot): one quantity."),
+            ),
             "lieu": t(("Lieu", ""), ("Place", "")),
             "moment": t(
                 ("Moment", "Matin, midi, goûter ou soir (heure fixe : 8 h, 12 h, 16 h, 19 h)."),
@@ -253,6 +264,11 @@ SELECTORS = {
         "midi": t("Midi", "Lunch"),
         "gouter": t("Goûter", "Snack"),
         "soir": t("Soir", "Dinner"),
+    },
+    "food_form": {
+        "compote": t("Compote", "Purée"),
+        "ecrase": t("Écrasé", "Mashed"),
+        "morceaux": t("Morceaux", "Pieces"),
     },
     "acceptance": {
         "aime": t("Aimé", "Liked"),

@@ -389,20 +389,55 @@ class MealForm extends BaseForm {
   type = "repas";
   constructor(ctx, entry, defaults = {}) {
     super(ctx, entry, { items: [], place: null, ...defaults });
-    this.s.items = (this.s.items || []).map((i) => ({ ...i }));
-    // Pas d'heure à choisir : un moment (midi par défaut) et un jour (aujourd'hui par défaut).
-    this.slot = (entry && mealSlot(entry)) || defaults.slot || "midi";
-    this.day = dayKey(entry ? entry.ts : new Date());
+    // Aliments d'un même pot : « withPrev » = rattaché à l'aliment du dessus (numéro « jar » partagé).
+    this.s.items = (this.s.items || []).map((i, idx, all) => ({
+      ...i,
+      form: i.form ?? (!this.isEdit && this.isFruit(i.food) ? "compote" : null),
+      withPrev: Boolean(i.jar && idx > 0 && all[idx - 1].jar === i.jar),
+    }));
+    // Un moment (midi par défaut) ou une heure précise (« heure »), et un jour (aujourd'hui par défaut).
+    this.slot = entry ? mealSlot(entry) || "heure" : defaults.slot || "midi";
+    const at = new Date(entry ? entry.ts : Date.now());
+    this.time = `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+    this.day = dayKey(at);
     this.unpickable = ["place"];
     this.picker = new FoodPicker(this, {
       selected: () => this.s.items.map((i) => i.food),
       onToggle: (id) => {
         const idx = this.s.items.findIndex((i) => i.food === id);
-        if (idx >= 0) this.s.items.splice(idx, 1);
-        else this.s.items.push({ food: id, qty: 1, unit: "cuilleres", accept: null });
+        if (idx >= 0) this.removeAt(idx);
+        else this.s.items.push({ food: id, qty: 1, unit: "cuilleres", accept: null, form: this.isFruit(id) ? "compote" : null, withPrev: false });
         this.picker.search = "";
       },
     });
+  }
+
+  isFruit(id) {
+    return this.data.catalog[id]?.cat === "fruit";
+  }
+
+  /* Index des aliments regroupés par pot : [tête, rattachés…]. */
+  groups() {
+    const out = [];
+    this.s.items.forEach((item, idx) => {
+      if (item.withPrev && out.length) out[out.length - 1].push(idx);
+      else out.push([idx]);
+    });
+    return out;
+  }
+
+  groupOf(idx) {
+    return this.groups().find((g) => g.includes(idx));
+  }
+
+  /* Retire un aliment ; si c'était la tête d'un pot, le suivant reprend la quantité du pot. */
+  removeAt(idx) {
+    const item = this.s.items[idx];
+    const next = this.s.items[idx + 1];
+    if (!item.withPrev && next && next.withPrev) {
+      Object.assign(next, { withPrev: false, qty: item.qty, unit: item.unit, accept: item.accept, form: item.form ?? next.form });
+    }
+    this.s.items.splice(idx, 1);
   }
 
   isNew(id) {
@@ -445,44 +480,70 @@ class MealForm extends BaseForm {
     return out.join("");
   }
 
-  body() {
+  foodRow(idx, attached) {
     const data = this.data;
-    const items = this.s.items
-      .map((item, idx) => {
-        const food = data.catalog[item.food] || { name: item.food, emoji: "🍽️" };
-        const stat = data.summary.foods[item.food] || { status: "jamais", exposures: 0 };
-        const st = STATUS[stat.status];
-        const fresh = this.isNew(item.food);
-        return `<div class="sel-item">
-          <div class="top"><span style="font-size:22px">${esc(food.emoji)}</span>
-            <span class="name">${esc(food.name)}</span>
-            ${fresh ? `<span class="badge" style="--b-bg:${tint("#f59e0b", 22)}">★ Nouveau</span>` : `<span class="badge" style="--b-bg:${tint(st.color, 20)}">${st.short} · ${stat.exposures}×</span>`}
-            <button class="mini" data-act="rm" data-v="${idx}" aria-label="Retirer">✕</button></div>
-          <div class="ctrl">
-            ${
-              item.unit === "pot"
-                ? ""
-                : `<button class="mini" data-act="qty" data-v="${idx}" data-d="-1">−</button>
-            <span class="qty">${item.qty ?? "–"}</span>
-            <button class="mini" data-act="qty" data-v="${idx}" data-d="1">+</button>`
-            }
-            ${Object.entries(UNITS)
-              .map(([k, label]) => `<button class="mini ${item.unit === k ? "on" : ""}" data-act="unit" data-v="${idx}" data-u="${k}">${label}</button>`)
-              .join("")}
-            <span class="grow"></span>
-            ${Object.entries(ACCEPT)
-              .map(([k, a]) => `<button class="mini ${item.accept === k ? "on" : ""}" title="${a.label}" data-act="accept" data-v="${idx}" data-a="${k}">${a.emoji}</button>`)
-              .join("")}
-          </div>${
-            item.unit === "pot"
-              ? `<div class="chips fracs" style="margin-top:8px">${POT_STEPS.map(
-                  (q) =>
-                    `<button class="chip ${Math.abs((item.qty || 0) - q) < 0.01 ? "on" : ""}" style="--chip-color:#ffb74d" data-act="pot" data-v="${idx}" data-q="${q}" aria-label="${fmtPot(q)} pot">${fmtPot(q)}</button>`,
-                ).join("")}</div>`
-              : ""
-          }</div>`;
-      })
-      .join("");
+    const item = this.s.items[idx];
+    const food = data.catalog[item.food] || { name: item.food, emoji: "🍽️" };
+    const stat = data.summary.foods[item.food] || { status: "jamais", exposures: 0 };
+    const st = STATUS[stat.status];
+    const fresh = this.isNew(item.food);
+    return `<div class="top">${attached ? `<span class="plus">+</span>` : ""}<span style="font-size:22px">${esc(food.emoji)}</span>
+      <span class="name">${esc(food.name)}</span>
+      ${fresh ? `<span class="badge" style="--b-bg:${tint("#f59e0b", 22)}">★ Nouveau</span>` : `<span class="badge" style="--b-bg:${tint(st.color, 20)}">${st.short} · ${stat.exposures}×</span>`}
+      <button class="mini" data-act="rm" data-v="${idx}" aria-label="Retirer">✕</button></div>`;
+  }
+
+  /* Un bloc par pot : ses aliments, puis une seule quantité, un seul accueil, la forme s'il y a un fruit. */
+  groupHtml(group, g, groups) {
+    const data = this.data;
+    const h = group[0];
+    const head = this.s.items[h];
+    const pot = group.length > 1;
+    const name = (idx) => foodName(data, this.s.items[idx].food);
+    const qty =
+      head.unit === "pot"
+        ? ""
+        : `<button class="mini" data-act="qty" data-v="${h}" data-d="-1">−</button>
+            <span class="qty">${head.qty ?? "–"}</span>
+            <button class="mini" data-act="qty" data-v="${h}" data-d="1">+</button>`;
+    const links = [];
+    if (g > 0) links.push(`<button data-act="jar" data-v="${h}">🫙 Même pot que ${esc(groups[g - 1].map(name).join(" + "))}</button>`);
+    for (const idx of group.slice(1)) links.push(`<button data-act="unjar" data-v="${idx}">Séparer ${esc(name(idx))}</button>`);
+    return `<div class="sel-item">
+      ${pot ? `<div class="pot-label">🫙 Même pot</div>` : ""}
+      ${group.map((idx, k) => this.foodRow(idx, k > 0)).join("")}
+      <div class="ctrl">
+        ${qty}
+        ${Object.entries(UNITS)
+          .map(([k, label]) => `<button class="mini ${head.unit === k ? "on" : ""}" data-act="unit" data-v="${h}" data-u="${k}">${label}</button>`)
+          .join("")}
+        <span class="grow"></span>
+        ${Object.entries(ACCEPT)
+          .map(([k, a]) => `<button class="mini ${head.accept === k ? "on" : ""}" title="${a.label}" data-act="accept" data-v="${h}" data-a="${k}">${a.emoji}</button>`)
+          .join("")}
+      </div>
+      ${
+        head.unit === "pot"
+          ? `<div class="chips fracs" style="margin-top:8px">${POT_STEPS.map(
+              (q) =>
+                `<button class="chip ${Math.abs((head.qty || 0) - q) < 0.01 ? "on" : ""}" style="--chip-color:#ffb74d" data-act="pot" data-v="${h}" data-q="${q}" aria-label="${fmtPot(q)} pot">${fmtPot(q)}</button>`,
+            ).join("")}</div>`
+          : ""
+      }
+      ${
+        group.some((idx) => this.isFruit(this.s.items[idx].food))
+          ? `<div class="chips forms" style="margin-top:8px">${Object.entries(FOOD_FORMS)
+              .map(([k, label]) => `<button class="chip ${head.form === k ? "on" : ""}" style="--chip-color:#e57373" data-act="form" data-v="${h}" data-k="${k}">${label}</button>`)
+              .join("")}</div>`
+          : ""
+      }
+      ${links.length ? `<div class="links pot-links">${links.join("")}</div>` : ""}
+    </div>`;
+  }
+
+  body() {
+    const groups = this.groups();
+    const items = groups.map((group, g) => this.groupHtml(group, g, groups)).join("");
     const opt = Object.fromEntries((this.settings.places || []).map((x) => [x, x]));
     return `
       ${this.whenHtml()}
@@ -506,7 +567,24 @@ class MealForm extends BaseForm {
     if (picked !== null) return picked;
     const idx = Number(el.dataset.v);
     const item = this.s.items[idx];
-    if (act === "rm") this.s.items.splice(idx, 1);
+    if (!item) return false;
+    if (act === "rm") this.removeAt(idx);
+    if (act === "jar") {
+      // Ce pot rejoint celui du dessus : il prend sa quantité, son accueil (et sa forme s'il n'en a pas).
+      item.withPrev = true;
+      const group = this.groupOf(idx);
+      const head = this.s.items[group[0]];
+      if (!head.form) head.form = group.map((i) => this.s.items[i].form).find(Boolean) || null;
+    }
+    if (act === "unjar") {
+      const group = this.groupOf(idx);
+      const head = this.s.items[group[0]];
+      Object.assign(item, { withPrev: false, qty: head.qty, unit: head.unit, accept: head.accept, form: this.isFruit(item.food) ? head.form : null });
+      // Sorti du pot : placé juste après les aliments qui y restent.
+      const last = group[group.length - 1];
+      this.s.items.splice(idx, 1);
+      this.s.items.splice(last, 0, item);
+    }
     if (act === "pot") item.qty = Math.round(Number(el.dataset.q) * 1000) / 1000;
     if (act === "qty") {
       const step = item.unit === "g" || item.unit === "ml" ? 10 : item.unit === "pot" ? 0.5 : 1;
@@ -517,6 +595,7 @@ class MealForm extends BaseForm {
       item.qty = { g: 20, ml: 20, pot: 0.5 }[item.unit] || 1;
     }
     if (act === "accept") item.accept = item.accept === el.dataset.a ? null : el.dataset.a;
+    if (act === "form") item.form = el.dataset.k;
     return true;
   }
 
@@ -525,33 +604,51 @@ class MealForm extends BaseForm {
       this.picker.search = value;
       return "picker";
     }
+    if (field === "meal_time" && /^\d{2}:\d{2}$/.test(value || "")) this.time = value;
     return false;
   }
 
   whenHtml() {
     const enabled = this.settings.meal_slots || ["midi", "soir"];
     const slots = Object.keys(MEAL_SLOTS).filter((k) => enabled.includes(k) || k === this.slot);
+    const free = this.slot === "heure";
     return `<div class="field"><label>Repas</label>
         <div class="seg">${slots
           .map((k) => `<button class="${this.slot === k ? "on" : ""}" data-act="slot" data-v="${k}">${icon(MEAL_SLOTS[k].icon, this.slot === k ? "#ffb74d" : "currentColor", 18)} ${MEAL_SLOTS[k].label}</button>`)
-          .join("")}</div>
+          .join("")}<button class="${free ? "on" : ""}" data-act="slot" data-v="heure">${icon("mdi:clock-outline", free ? "#ffb74d" : "currentColor", 18)} Heure</button></div>
+        ${free ? `<div class="row" style="margin-top:10px"><span class="muted">à</span><input type="time" data-f="meal_time" value="${esc(this.time)}" style="flex:1" aria-label="Heure du repas"></div>` : ""}
         <div style="margin-top:10px">${ui.days(this.day, this.data.baby.birth_date)}</div>
         </div>`;
   }
 
   async save() {
-    const hour = MEAL_SLOTS[this.slot].hour;
-    this.s.ts = new Date(`${this.day}T${pad(hour)}:00:00`).toISOString();
+    const time = this.slot === "heure" ? this.time : `${pad(MEAL_SLOTS[this.slot].hour)}:00`;
+    this.s.ts = new Date(`${this.day}T${time}:00`).toISOString();
     return super.save();
   }
 
   payload() {
     if (!this.s.items.length) throw new Error("choisissez au moins un aliment");
-    return {
-      items: this.s.items.map((i) => ({ food: i.food, qty: i.qty, unit: i.unit, accept: i.accept })),
-      place: this.s.place || null,
-      slot: this.slot,
-    };
+    // Un pot = une seule quantité, un seul accueil et une seule forme, recopiés sur chacun de ses aliments.
+    const items = [];
+    let jar = 0;
+    for (const group of this.groups()) {
+      const head = this.s.items[group[0]];
+      const pot = group.length > 1;
+      if (pot) jar += 1;
+      const fruit = group.some((idx) => this.isFruit(this.s.items[idx].food));
+      for (const idx of group) {
+        items.push({
+          food: this.s.items[idx].food,
+          qty: head.qty,
+          unit: head.unit,
+          accept: head.accept,
+          form: fruit ? head.form || null : null,
+          jar: pot ? jar : null,
+        });
+      }
+    }
+    return { items, place: this.s.place || null, slot: this.slot === "heure" ? null : this.slot };
   }
 }
 

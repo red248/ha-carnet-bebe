@@ -22,6 +22,7 @@ from .const import (
     DIAPER_KINDS,
     DOSE_UNITS,
     ENTRY_TYPES,
+    FOOD_FORMS,
     FOOD_OVERRIDES,
     FOOD_UNITS,
     MEAL_SLOTS,
@@ -93,6 +94,9 @@ FIELDS: dict[str, dict] = {
                     vol.Optional("qty"): _opt_number(0, 5000),
                     vol.Optional("unit"): vol.Any(None, vol.In(FOOD_UNITS)),
                     vol.Optional("accept"): vol.Any(None, vol.In(ACCEPTANCE)),
+                    vol.Optional("form"): vol.Any(None, vol.In(FOOD_FORMS)),
+                    # Aliments d'un même pot (ex. pomme de terre + carotte) : même numéro, une quantité
+                    vol.Optional("jar"): _opt_number(1, 30, int),
                 }
             ],
             vol.Length(min=1, max=30),

@@ -1,6 +1,6 @@
 /* Carnet de bébé — cœur : constantes, outils, accès aux données. */
 
-const CB_VERSION = "0.8.0";
+const CB_VERSION = "0.9.0";
 
 /* Couleurs : biberons rose, repas orange, couches turquoise, sommeil violet, soins vert… */
 const TYPES = {
@@ -131,6 +131,18 @@ function fmtPot(qty) {
 }
 
 const UNITS = { cuilleres: "c.", g: "g", ml: "ml", pot: "pot" };
+const FOOD_FORMS = { compote: "Compote", ecrase: "Écrasé", morceaux: "Morceaux" };
+
+/* Aliments d'un repas regroupés par pot (même numéro « jar », à la suite). */
+function mealGroups(items) {
+  const groups = [];
+  for (const item of items || []) {
+    const last = groups[groups.length - 1];
+    if (item.jar && last && last[0].jar === item.jar) last.push(item);
+    else groups.push([item]);
+  }
+  return groups;
+}
 const UNIT_NAMES = { cuilleres: "cuillères", g: "grammes", ml: "ml", pot: "pot(s)" };
 
 const MIN = 60000;
@@ -469,7 +481,18 @@ function entryTitle(data, e) {
       return `Biberon ${e.consumed} ml`;
     }
     case "repas":
-      return (e.items || []).map((i) => `${foodEmoji(data, i.food)} ${foodName(data, i.food)}`).join(", ");
+      // « 🥔 Pomme de terre + 🥕 Carotte · ½ pot », « 🍎 Pomme · morceaux »
+      return mealGroups(e.items)
+        .map((g) => {
+          const names = g.map((i) => `${foodEmoji(data, i.food)} ${foodName(data, i.food)}`).join(" + ");
+          const head = g[0];
+          const extra = [
+            head.form && FOOD_FORMS[head.form] ? FOOD_FORMS[head.form].toLowerCase() : "",
+            head.unit === "pot" && head.qty ? `${fmtPot(head.qty)} pot` : "",
+          ].filter(Boolean);
+          return extra.length ? `${names} · ${extra.join(" · ")}` : names;
+        })
+        .join(", ");
     case "reaction":
       return `Réaction ${SEVERITY[e.severity] ? SEVERITY[e.severity].toLowerCase() : ""}${
         e.foods?.length ? ` · ${e.foods.map((f) => foodName(data, f)).join(", ")}` : ""
@@ -511,7 +534,10 @@ function entryDetail(data, e) {
     const first = (data.summary.foods && e.items) || [];
     const news = first.filter((i) => data.summary.foods[i.food]?.first === e.ts).map((i) => foodName(data, i.food));
     if (news.length) parts.push(`★ nouveau : ${news.join(", ")}`);
-    const accepts = (e.items || []).filter((i) => i.accept).map((i) => ACCEPT[i.accept].emoji);
+    const accepts = mealGroups(e.items)
+      .map((g) => g[0])
+      .filter((i) => i.accept && ACCEPT[i.accept])
+      .map((i) => ACCEPT[i.accept].emoji);
     if (accepts.length) parts.push(accepts.join(""));
   }
   if (e.type === "reaction" && e.symptoms?.length) parts.push(e.symptoms.map((s) => SYMPTOMS[s] || s).join(", "));

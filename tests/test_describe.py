@@ -32,6 +32,12 @@ def test_titles() -> None:
         == "🍼 Biberon 150 g · (quantité bue inconnue)"
     )
     assert title({"type": "repas", "items": [{"food": "kiwi"}]}, {("e1", "kiwi")}) == "🥄 Kiwi ★"
+    pot = [
+        {"food": "pomme_de_terre", "jar": 1},
+        {"food": "carotte", "jar": 1},
+        {"food": "pomme", "form": "morceaux"},
+    ]
+    assert title({"type": "repas", "items": pot}) == "🥄 Pomme de terre + Carotte, Pomme"
     assert (
         title({"type": "reaction", "severity": "moderee", "foods": ["oeuf"]})
         == "⚠️ Réaction modérée (Œuf (cuit dur))"

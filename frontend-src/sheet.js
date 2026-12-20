@@ -65,6 +65,11 @@ const SHEET_CSS = `
   .sel-item .top { display: flex; align-items: center; gap: 8px; }
   .sel-item .name { flex: 1; font-weight: 700; }
   .sel-item .ctrl { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .sel-item .top + .top { margin-top: 6px; }
+  .sel-item .plus { width: 14px; text-align: center; font-weight: 800; opacity: .6; }
+  .sel-item .pot-label { font-size: 12px; font-weight: 700; color: #ffcc80; margin: 0 0 6px; }
+  .sel-item .pot-links { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 13.5px; font-weight: 700; }
+  .sel-item .pot-links button { color: #90caf9; padding: 4px 0; text-align: left; }
   .mini { min-width: 38px; height: 38px; border-radius: 12px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.10); font-weight: 800; padding: 0 8px; }
   .mini.on { background: rgba(100,170,255,.35); border-color: rgba(100,170,255,.6); }
   .qty { min-width: 44px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
